@@ -7,12 +7,23 @@ import SwiftUI
 ///
 /// One view rather than a string repeated per screen — port of the webapp's
 /// `PoweredBySwiggy.tsx` and Android's composable of the same name — so that
-/// when Swiggy's branding guidelines arrive the form and style change in one
-/// place, and so a new Instamart surface has an obvious thing to reach for.
+/// the form and style change in one place, and so a new Instamart surface has
+/// an obvious thing to reach for.
+///
+/// "Powered by" and Swiggy's logo on one line, the logo 20pt tall — the
+/// webapp's compact credit at the same size. Read as one phrase by VoiceOver.
 struct PoweredBySwiggy: View {
     var body: some View {
-        Text("Powered by Swiggy")
-            .kkbFont(.labelSmall)
-            .foregroundStyle(Kkb.textSecondary)
+        HStack(spacing: 6) {
+            Text("Powered by")
+                .kkbFont(.labelSmall)
+                .foregroundStyle(Kkb.textSecondary)
+            Image("SwiggyLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(height: 20)
+                .accessibilityLabel("Swiggy")
+        }
+        .accessibilityElement(children: .combine)
     }
 }

@@ -345,6 +345,7 @@ struct ShoppingListContent: View {
             Text(countsLine(model))
                 .kkbFont(.bodyMedium)
                 .foregroundStyle(Kkb.textSecondary)
+                .multilineTextAlignment(.center)
 
             if showInstamart {
                 PoweredBySwiggy()
@@ -401,14 +402,15 @@ struct ShoppingListContent: View {
             .joined(separator: " · ")
     }
 
-    /// The webapp's phone labels, in the footer's short-tile form. The same
-    /// word whether or not Swiggy is connected: connecting is our plumbing,
-    /// not a decision the user is being asked to make.
+    /// The webapp's phone labels: "Add to Cart" says what the tap does, and
+    /// the Powered by Swiggy credit names where. The same words whether or not
+    /// Swiggy is connected: connecting is our plumbing, not a decision the user
+    /// is being asked to make.
     private func instamartAction(_ model: ShoppingListViewModel) -> some View {
         let (title, busy): (String, Bool) = switch instamart.phase {
         case .building: ("Building…", true)
         case .connecting: ("Waiting for Swiggy…", true)
-        default: ("Instamart", false)
+        default: ("Add to Cart", false)
         }
         return footerAction(
             title,
@@ -433,13 +435,14 @@ struct ShoppingListContent: View {
     ) -> some View {
         let tint = isPrimary ? Kkb.cream50 : Kkb.accentText
         return Button(action: action) {
-            VStack(spacing: 4) {
+            // Icon beside the label, as Android's FooterAction lays it out.
+            HStack(spacing: 6) {
                 if isBusy {
                     ProgressView().controlSize(.small).tint(tint)
                 } else {
                     Image(systemName: systemImage).font(.system(size: 16, weight: .semibold))
                 }
-                Text(title).kkbFont(.labelSmall).lineLimit(1)
+                Text(title).kkbFont(.labelLarge).lineLimit(1)
             }
             .foregroundStyle(tint)
             .frame(maxWidth: fills ? .infinity : nil)
