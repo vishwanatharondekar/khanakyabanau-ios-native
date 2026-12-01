@@ -86,37 +86,6 @@ struct SheetScaffold<Content: View>: View {
     }
 }
 
-/// The scrim + card shown during a long AI call. Android calls this
-/// `FullScreenLoader`; the copy is load-bearing because these operations can run
-/// for the better part of a minute with no streaming feedback.
-struct FullScreenLoader: View {
-    var title: String = "ONE MOMENT"
-    var message: String
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.4).ignoresSafeArea()
-            PaperCard(cornerRadius: 28) {
-                VStack(spacing: 14) {
-                    ProgressView().tint(Kkb.terracotta500).controlSize(.large)
-                    Text(title)
-                        .kkbFont(.sectionLabel)
-                        .foregroundStyle(Kkb.accentText)
-                    Text(message)
-                        .kkbFont(.displaySmall)
-                        .foregroundStyle(Kkb.textPrimary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .frame(maxWidth: 300)
-        }
-        .transition(.opacity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(message)
-    }
-}
-
 /// Inline error with a retry affordance. Used wherever a screen has content to
 /// keep on screen; a screen with nothing at all uses `KkbEmptyState`.
 struct InlineErrorCard: View {

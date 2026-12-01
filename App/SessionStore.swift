@@ -121,9 +121,13 @@ final class SessionStore {
     /// generating the first week. Port of the webapp's `continueFromOnboarding`.
     var continueFromOnboarding = false
 
-    func completeOnboarding() {
+    /// `cuisines` are the ones onboarding just saved. The session's user was
+    /// fetched before onboarding, so without them the first week's loader and
+    /// the suggestion sheet would read an empty list until the next sign-in.
+    func completeOnboarding(cuisines: [String]) {
         guard var user = state.user else { return }
         user.onboardingCompleted = true
+        user.cuisinePreferences = cuisines
         continueFromOnboarding = true
         state = .ready(user)
     }

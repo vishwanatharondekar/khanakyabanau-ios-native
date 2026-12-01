@@ -63,6 +63,8 @@ final class WeekViewModel {
 
     // Long-running AI work.
     private(set) var isGenerating = false
+    /// What the generation loader shows; set with `isGenerating`, nil otherwise.
+    private(set) var generationLoad: GenerationLoad?
     private(set) var shoppingState: ShoppingPaneState = .probing
     /// The in-flight probe-or-generate, so a second open cannot start a second one.
     private var shoppingTask: Task<Void, Never>?
@@ -461,6 +463,15 @@ final class WeekViewModel {
         guard canEdit else { return }
         isAIPromptOpen = false
         isGenerating = true
+        generationLoad = GenerationLoad.describe(
+            plan: plan,
+            enabledTypes: enabledTypes,
+            moodCuisines: moodCuisines,
+            cuisines: cuisinePreferences,
+            ingredients: ingredients,
+            restrictToIngredients: restrictToIngredients,
+            vegetarian: env.settings.isVegetarian
+        )
         var generatedWeek: String?
 
         // Fired at request time rather than on success, matching the other clients,
@@ -512,6 +523,7 @@ final class WeekViewModel {
             errorMessage = "Failed to generate AI suggestions"
         }
         isGenerating = false
+        generationLoad = nil
         // A new week (not the first, which onboarding fills) is a win for the
         // rating ask; mood chips are just an input, same win. Reported only
         // once the loader is gone — the host can't see an in-view overlay, and

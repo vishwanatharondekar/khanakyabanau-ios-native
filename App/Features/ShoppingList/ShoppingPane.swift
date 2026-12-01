@@ -123,10 +123,6 @@ struct ShoppingPane: View {
 private struct ShoppingBuildingLoader: View {
     var dishes: [String]
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var index = 0
-    @State private var pulsing = false
-
     /// The week's dishes first, then the steps after them. Capped so a full
     /// week does not keep the steps from ever showing.
     private var captions: [String] {
@@ -143,25 +139,14 @@ private struct ShoppingBuildingLoader: View {
         let captions = captions
         ScrollView {
             VStack(spacing: 0) {
-                basket
+                PulsingIcon(systemImage: "basket")
                     .padding(.bottom, 20)
                 Text("Building your shopping list")
                     .kkbFont(.displaySmall)
                     .foregroundStyle(Kkb.textPrimary)
                     .multilineTextAlignment(.center)
                     .padding(.bottom, 6)
-                Text(captions[index % captions.count])
-                    .kkbFont(.bodyMedium)
-                    .fontWeight(.medium)
-                    .foregroundStyle(Kkb.accentText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .id(index)
-                    .transition(.asymmetric(
-                        insertion: .move(edge: .bottom).combined(with: .opacity),
-                        removal: .move(edge: .top).combined(with: .opacity)
-                    ))
-                    .clipped()
+                CyclingCaption(captions: captions)
                     .padding(.bottom, 28)
                 outline
                     .frame(maxWidth: 480)
@@ -175,44 +160,8 @@ private struct ShoppingBuildingLoader: View {
             .padding(.vertical, 32)
             .frame(maxWidth: .infinity)
         }
-        .task(id: captions) {
-            index = 0
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(1_800))
-                if Task.isCancelled { break }
-                withAnimation(.easeInOut(duration: 0.35)) { index += 1 }
-            }
-        }
-        .onAppear { pulsing = !reduceMotion }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Building your shopping list")
-    }
-
-    /// An expanding ring that fades as it grows — a heartbeat, not a spinner.
-    private var basket: some View {
-        ZStack {
-            Circle()
-                .fill(Kkb.terracotta200)
-                .frame(width: 72, height: 72)
-                .scaleEffect(pulsing ? 1.45 : 1)
-                .opacity(pulsing ? 0 : 1)
-                .animation(
-                    pulsing ? .easeOut(duration: 1.6).repeatForever(autoreverses: false) : nil,
-                    value: pulsing
-                )
-            Circle()
-                .fill(Kkb.terracottaSurface)
-                .frame(width: 72, height: 72)
-            Image(systemName: "basket")
-                .font(.system(size: 30, weight: .medium))
-                .foregroundStyle(Kkb.accentText)
-                .offset(y: pulsing ? -4 : 0)
-                .animation(
-                    pulsing ? .easeInOut(duration: 0.8).repeatForever(autoreverses: true) : nil,
-                    value: pulsing
-                )
-        }
-        .frame(width: 104, height: 104)
     }
 
     /// Two aisles of shimmering rows, in the shape the finished list takes.
