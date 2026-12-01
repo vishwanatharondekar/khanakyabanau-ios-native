@@ -390,6 +390,7 @@ final class ShoppingListViewModel {
                 AnalyticsProperties.dayCount: selectedDays.count,
             ]
         )
+        env.rating.reportWin(.listSent)
         SharePresenter.present(items: [text])
     }
 
@@ -403,6 +404,7 @@ final class ShoppingListViewModel {
             category: AnalyticsEvents.Category.shopping,
             parameters: [AnalyticsProperties.itemCount: toBuyCount]
         )
+        env.rating.reportWin(.listSent)
         toast = "Copied! Each line becomes its own entry in Reminders."
     }
 
@@ -432,8 +434,10 @@ final class ShoppingListViewModel {
                 AnalyticsEvents.PDF.downloadShoppingList,
                 category: AnalyticsEvents.Category.pdf
             )
+            env.rating.reportWin(.listSent)
             SharePresenter.present(items: [url])
         } else {
+            env.rating.reportFailure()
             errorMessage = "Failed to generate PDF"
         }
         isExportingPDF = false

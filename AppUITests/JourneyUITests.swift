@@ -19,7 +19,7 @@ final class JourneyUITests: XCTestCase {
 
     private func launchSignedOut() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-KKBResetState"]
+        app.launchArguments = ["-KKBResetState", "-KKBNoReviewPrompt"]
         app.launch()
         return app
     }

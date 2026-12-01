@@ -22,6 +22,9 @@ final class AppEnvironment {
     let push: PushService
     let prepReminders: PrepReminderScheduler
     let widgetSnapshots: WidgetSnapshotWriter
+    /// The store-rating ask: view models report wins and failures here, and
+    /// `RatingPromptHost` asks at the next calm moment.
+    let rating: RatingPromptCoordinator
 
     init() {
         let tokenStore = TokenStore()
@@ -39,6 +42,7 @@ final class AppEnvironment {
         self.videos = RecipeVideoRepository(api: api, ai: self.ai)
         self.translations = TranslationRepository(api: api)
         self.push = PushService(api: api)
+        self.rating = RatingPromptCoordinator()
 
         let settings = SettingsRepository(api: api)
         self.settings = settings

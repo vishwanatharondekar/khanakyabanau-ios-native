@@ -29,6 +29,9 @@ struct MeView: View {
     /// Logout and account deletion live behind this rather than inline: they are
     /// the only actions here that end or destroy the account.
     var onOpenAccount: () -> Void
+    /// Opens the App Store's write-a-review screen. For everyone, guests too,
+    /// at any time — the automatic ask is quota-limited and may not show.
+    var onRateApp: () -> Void
 
     private var user: User? { session.user }
     private var isGuest: Bool { session.isGuest }
@@ -76,6 +79,14 @@ struct MeView: View {
                         systemImage: "character.bubble",
                         tint: Kkb.marigold600
                     ) { open(.language) }
+
+                    MenuRow(
+                        title: "Rate the app",
+                        systemImage: "star",
+                        tint: Kkb.marigold600,
+                        subtitle: "Tell others what you think on the App Store",
+                        action: onRateApp
+                    )
 
                     if isGuest {
                         MenuRow(

@@ -24,7 +24,7 @@ final class NotificationTapUITests: XCTestCase {
 
     func testTappingAPrepReminderOpensTomorrow() {
         let app = XCUIApplication()
-        app.launchArguments = ["-KKBResetState"]
+        app.launchArguments = ["-KKBResetState", "-KKBNoReviewPrompt"]
         app.launch()
         completeGuestOnboarding(app)
 
@@ -50,7 +50,7 @@ final class NotificationTapUITests: XCTestCase {
         // the same reminder once the session is back up. Permission belongs to the
         // simulator and the guest session to the keychain, so both survive.
         app.terminate()
-        app.launchArguments = ["-KKBSendTestReminder"]
+        app.launchArguments = ["-KKBSendTestReminder", "-KKBNoReviewPrompt"]
         app.launch()
         XCTAssertTrue(
             app.buttons["Today's Menu"].waitForExistence(timeout: networkTimeout),

@@ -60,12 +60,14 @@ struct PlanView: View {
             language: language,
             videoURL: { env.videos.url(for: $0) }
         ) else {
+            env.rating.reportFailure()
             model.errorMessage = "Failed to generate PDF"
             return
         }
         env.analytics.track(
             AnalyticsEvents.PDF.downloadMealPlan, category: AnalyticsEvents.Category.pdf
         )
+        env.rating.reportWin(.planSent)
         SharePresenter.present(items: [url])
     }
 

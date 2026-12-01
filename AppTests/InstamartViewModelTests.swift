@@ -13,19 +13,22 @@ final class InstamartViewModelTests: XCTestCase {
     private var events: [AnalyticsEvent] = []
     private var placed: [PlacedOrder] = []
     private var reloads = 0
+    private var rating: RecordingRatingSignals!
 
     override func setUp() async throws {
         gateway = FakeInstamartGateway()
         events = []
         placed = []
         reloads = 0
+        rating = RecordingRatingSignals()
     }
 
     private func subject(listening: Bool = true) -> InstamartViewModel {
         let model = InstamartViewModel(
             gateway: gateway,
             track: { [unowned self] in events.append($0) },
-            now: { F.now }
+            now: { F.now },
+            rating: rating
         )
         if listening {
             model.onOrderPlaced = { [unowned self] in placed.append($0) }
@@ -285,6 +288,23 @@ final class InstamartViewModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .idle)
     }
 
+    // MARK: - Rating signals
+
+    func testPlacingAnOrderReportsAWin() async {
+        let model = await inReview()
+        await model.placeOrder(expectedTotal: 120)
+        XCTAssertEqual(rating.wins, [.orderPlaced])
+    }
+
+    func testAFailedCheckoutReportsAFailure() async {
+        let model = await inReview()
+        gateway.checkoutReply = { throw InstamartFailure.rejected(message: "Below the minimum order.") }
+
+        await model.placeOrder(expectedTotal: 120)
+        XCTAssertEqual(rating.failures, 1)
+        XCTAssertTrue(rating.wins.isEmpty)
+    }
+
     func testRecordedCheckoutUsesTheServersOrder() async {
         let model = await inReview()
         let serverOrder = StoredOrder(orderId: "o9", placedAt: "2026-10-08T10:00:00.000Z", total: "₹118.00")
@@ -407,4 +427,16 @@ final class InstamartViewModelTests: XCTestCase {
         XCTAssertEqual(model.offer, .hidden)
         XCTAssertEqual(model.phase, .idle)
     }
+}
+
+/// Records what the view model reports to the rating ask.
+@MainActor
+final class RecordingRatingSignals: RatingSignals {
+    private(set) var wins: [RatingTrigger] = []
+    private(set) var weeks: [String] = []
+    private(set) var failures = 0
+
+    func reportWin(_ trigger: RatingTrigger) { wins.append(trigger) }
+    func reportWeekGenerated(_ weekStart: String) { weeks.append(weekStart) }
+    func reportFailure() { failures += 1 }
 }

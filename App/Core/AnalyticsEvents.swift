@@ -19,6 +19,9 @@ enum AnalyticsEvents {
         static let share = "share"
         static let mood = "mood"
         static let videoManagement = "video_management"
+        /// The store-rating ask and the "Rate the app" row. Mixpanel names are
+        /// `rating_prompt_requested` and `rating_link_open`, same as Android.
+        static let rating = "rating"
     }
 
     enum Auth {
@@ -98,6 +101,14 @@ enum AnalyticsEvents {
         static let addURL = "video_add_url"
         static let play = "video_play"
     }
+
+    /// iOS has no `prompt_closed` or `prompt_error`: `requestReview` reports
+    /// nothing back, not even whether anything was shown. So
+    /// `prompt_requested` means "we asked the OS", never "the user saw it".
+    enum Rating {
+        static let promptRequested = "prompt_requested"
+        static let linkOpen = "link_open"
+    }
 }
 
 enum AnalyticsProperties {
@@ -135,6 +146,11 @@ enum AnalyticsProperties {
     static let missedCount = "missed_count"
     /// The To-pay figure the user confirmed at checkout, in rupees.
     static let total = "total"
+    /// Rating ask: distinct days the app was used, and which ask this is.
+    static let activeDays = "active_days"
+    static let askNumber = "ask_number"
+    /// Where "Rate the app" sent the user. Always "store_app" on iOS.
+    static let destination = "destination"
 }
 
 struct AnalyticsEvent {

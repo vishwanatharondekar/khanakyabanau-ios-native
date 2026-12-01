@@ -88,15 +88,35 @@ public struct BrandLabels: Hashable, Sendable {
     }
 }
 
+/// Where this brand's app is listed. Data, like everything else here — the
+/// "Rate the app" row reads it rather than knowing which product it is in.
+public struct BrandStores: Hashable, Sendable {
+    /// Numeric App Store ID, as in `apps.apple.com/app/id<appStoreID>`.
+    public var appStoreID: String
+
+    public init(appStoreID: String) {
+        self.appStoreID = appStoreID
+    }
+
+    /// Opens the App Store app straight on the write-a-review screen. What the
+    /// "Rate the app" row uses — never `requestReview`, whose quota could make
+    /// the tap do nothing.
+    public var writeReviewURL: URL {
+        URL(string: "https://apps.apple.com/app/id\(appStoreID)?action=write-review")!
+    }
+}
+
 public struct Brand: Hashable, Sendable {
     public var id: BrandID
     public var capabilities: BrandCapabilities
     public var labels: BrandLabels
+    public var stores: BrandStores
 
-    public init(id: BrandID, capabilities: BrandCapabilities, labels: BrandLabels) {
+    public init(id: BrandID, capabilities: BrandCapabilities, labels: BrandLabels, stores: BrandStores) {
         self.id = id
         self.capabilities = capabilities
         self.labels = labels
+        self.stores = stores
     }
 
     public static let current = Brand(
@@ -120,7 +140,9 @@ public struct Brand: Hashable, Sendable {
             emptyTodayCTA: "Plan your week",
             emptyWeekTitle: "No meals yet this week",
             mostlyEmptyWeekTitle: "Most of this week is still empty"
-        )
+        ),
+        // Same listing as the webapp's lib/app-stores.ts.
+        stores: BrandStores(appStoreID: "6804193865")
     )
 }
 
