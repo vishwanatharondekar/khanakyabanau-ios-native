@@ -12,15 +12,12 @@ public struct GenerationLoad: Equatable, Sendable {
     public var mealCount: Int
     /// Lines the loader walks through, one at a time, in order. Never empty.
     public var captions: [String]
-    /// A row per day (Monday first), a slot per enabled meal type: true = a dish that stays.
-    public var outline: [[Bool]]
     /// One reassuring line about dishes already on the week, or nil when there are none.
     public var footnote: String?
 
-    public init(mealCount: Int, captions: [String], outline: [[Bool]], footnote: String?) {
+    public init(mealCount: Int, captions: [String], footnote: String?) {
         self.mealCount = mealCount
         self.captions = captions
-        self.outline = outline
         self.footnote = footnote
     }
 
@@ -34,8 +31,9 @@ public struct GenerationLoad: Equatable, Sendable {
         restrictToIngredients: Bool,
         vegetarian: Bool
     ) -> GenerationLoad {
-        let outline = DayOfWeek.allCases.map { day in enabledTypes.map { !plan[day, $0].isEmpty } }
-        let staying = outline.joined().filter { $0 }.count
+        // A row per day, a slot per enabled meal type: true = a dish that stays.
+        let stays = DayOfWeek.allCases.map { day in enabledTypes.map { !plan[day, $0].isEmpty } }
+        let staying = stays.joined().filter { $0 }.count
 
         var captions: [String] = []
         // The prompt puts a picked mood ahead of the saved cuisines.
@@ -54,7 +52,7 @@ public struct GenerationLoad: Equatable, Sendable {
         }
         if vegetarian { captions.append("Keeping it vegetarian") }
         for (d, day) in DayOfWeek.allCases.enumerated() {
-            let planning = enabledTypes.enumerated().filter { !outline[d][$0.offset] }.map(\.element)
+            let planning = enabledTypes.enumerated().filter { !stays[d][$0.offset] }.map(\.element)
             guard !planning.isEmpty else { continue }
             let what = planning.count > 2 ? "meals" : listPhrase(planning.map { $0.displayName.lowercased() })
             captions.append("Planning \(day.displayName)'s \(what)")
@@ -62,9 +60,8 @@ public struct GenerationLoad: Equatable, Sendable {
         captions.append("Keeping every day different")
 
         return GenerationLoad(
-            mealCount: outline.joined().count - staying,
+            mealCount: stays.joined().count - staying,
             captions: captions,
-            outline: outline,
             footnote: staying > 0 ? "Meals you've already planned stay as they are" : nil
         )
     }

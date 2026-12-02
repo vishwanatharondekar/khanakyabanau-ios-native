@@ -5,16 +5,13 @@ import SwiftUI
 /// list loader's sibling (see `PulsingIcon` and `CyclingCaption`), and a port
 /// of the webapp's `MealGenerationLoader`.
 ///
-/// The call can take most of a minute with nothing partial to report, so three
+/// The call can take most of a minute with nothing partial to report, so two
 /// things move, each saying something true: the icon's heartbeat (work is
-/// happening), the caption walking through what the week is cooked from and
-/// which days are being planned, and the week outline shimmering where dishes
-/// are coming. It blocks the week because the week is rewritten when it lands.
+/// happening), and the caption walking through what the week is cooked from and
+/// which days are being planned. It blocks the week because the week is rewritten when it lands.
 /// A nil `load` still shows the card, just without the details.
 struct MealGenerationLoader: View {
     var load: GenerationLoad?
-
-    private static let shortDays = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 
     /// VoiceOver gets one steady line rather than a caption every 1.8 seconds.
     private var status: String {
@@ -39,10 +36,6 @@ struct MealGenerationLoader: View {
                         .foregroundStyle(Kkb.textPrimary)
                         .padding(.bottom, 6)
                     CyclingCaption(captions: load?.captions ?? [])
-                    if let outline = load?.outline, !outline.isEmpty {
-                        weekOutline(outline)
-                            .padding(.top, 20)
-                    }
                     if let footnote = load?.footnote {
                         Text(footnote)
                             .kkbFont(.bodySmall)
@@ -59,35 +52,5 @@ struct MealGenerationLoader: View {
         .transition(.opacity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(status)
-    }
-
-    /// The week in the shape the result takes: a row per day, a bar per meal.
-    /// Dishes that stay are solid; the slots being planned shimmer.
-    private func weekOutline(_ outline: [[Bool]]) -> some View {
-        VStack(spacing: 6) {
-            ForEach(Array(outline.enumerated()), id: \.offset) { day, slots in
-                HStack(spacing: 12) {
-                    Text(Self.shortDays[day])
-                        .kkbFont(.labelSmall)
-                        .foregroundStyle(Kkb.textSecondary)
-                        .frame(width: 34, alignment: .leading)
-                    HStack(spacing: 6) {
-                        ForEach(Array(slots.enumerated()), id: \.offset) { _, staying in
-                            Group {
-                                if staying {
-                                    Capsule().fill(Kkb.terracotta200)
-                                } else {
-                                    Shimmer().clipShape(Capsule())
-                                }
-                            }
-                            .frame(height: 12)
-                            .frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .background(Kkb.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

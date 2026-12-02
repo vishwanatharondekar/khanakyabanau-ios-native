@@ -41,7 +41,6 @@ final class GenerationLoadTests: XCTestCase {
         let load = describe(empty.withMeal(day: .monday, type: .breakfast, name: "Poha"))
         XCTAssertEqual(load.mealCount, 14)
         XCTAssertNil(load.footnote)
-        XCTAssertFalse(load.outline.joined().contains(true))
     }
 
     func testTreatsABlankNameAsAnEmptySlot() {
@@ -53,13 +52,6 @@ final class GenerationLoadTests: XCTestCase {
     func testReassuresThatPlannedMealsStay() {
         let load = describe(empty.withMeal(day: .monday, type: .lunch, name: "Rajma chawal"))
         XCTAssertEqual(load.footnote, "Meals you've already planned stay as they are")
-    }
-
-    func testOutlinesTheWeekMarkingTheDishesThatStay() {
-        let outline = describe(empty.withMeal(day: .monday, type: .lunch, name: "Rajma chawal")).outline
-        XCTAssertEqual(outline.count, 7)
-        XCTAssertEqual(outline[0], [true, false])
-        XCTAssertTrue(outline.dropFirst().allSatisfy { $0 == [false, false] })
     }
 
     // MARK: - Captions
