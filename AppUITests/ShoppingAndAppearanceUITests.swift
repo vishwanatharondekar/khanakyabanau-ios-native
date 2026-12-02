@@ -57,7 +57,7 @@ final class ShoppingAndAppearanceUITests: XCTestCase {
     /// the tick-off behaviour and the export actions are all live.
     func testShoppingListGeneratesAndScopes() {
         let app = XCUIApplication()
-        app.launchArguments = ["-KKBResetState"]
+        app.launchArguments = ["-KKBResetState", "-KKBNoReviewPrompt"]
         onboardedWeek(app)
 
         writeDish(app, course: "breakfast", dish: "Poha")
@@ -111,7 +111,7 @@ final class ShoppingAndAppearanceUITests: XCTestCase {
     /// collections in `DesignSystemTests`, which is where that claim actually lives.
     func testPrimarySurfacesRenderWithDarkAppearanceRequested() {
         let app = XCUIApplication()
-        app.launchArguments = ["-KKBResetState"]
+        app.launchArguments = ["-KKBResetState", "-KKBNoReviewPrompt"]
         XCUIDevice.shared.appearance = .dark
         defer { XCUIDevice.shared.appearance = .light }
 

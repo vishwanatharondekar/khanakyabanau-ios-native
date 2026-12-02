@@ -24,7 +24,7 @@ final class PlannerUITests: XCTestCase {
     /// Fresh guest, onboarded, sitting on The Week.
     private func weekApp() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-KKBResetState"]
+        app.launchArguments = ["-KKBResetState", "-KKBNoReviewPrompt"]
         app.launch()
 
         XCTAssertTrue(app.buttons["Get Started  →"].waitForExistence(timeout: 20))

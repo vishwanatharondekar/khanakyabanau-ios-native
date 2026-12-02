@@ -240,9 +240,8 @@ struct OnboardingView: View {
             do {
                 // Cuisines carry the onboardingCompleted flag, matching what the
                 // web client sends at the end of its own two-step flow.
-                try await env.settings.saveCuisines(
-                    Array(cuisines).sorted(), onboardingCompleted: true
-                )
+                let chosen = Array(cuisines).sorted()
+                try await env.settings.saveCuisines(chosen, onboardingCompleted: true)
                 try await env.settings.saveDietary(dietary)
 
                 // The first week is not generated here. Completing onboarding
@@ -259,7 +258,7 @@ struct OnboardingView: View {
                     ]
                 )
                 savingMessage = nil
-                session.completeOnboarding()
+                session.completeOnboarding(cuisines: chosen)
             } catch let error as APIError {
                 errorMessage = error.userMessage(
                     fallback: "Failed to save preferences. Please try again."

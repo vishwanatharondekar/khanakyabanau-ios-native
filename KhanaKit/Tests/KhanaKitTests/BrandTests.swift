@@ -30,6 +30,20 @@ final class BrandTests: XCTestCase {
         )
     }
 
+    func testKkbRatesTheProductionListing() {
+        // The App Store listing the "Rate the app" row opens. Same ID as the
+        // webapp's lib/app-stores.ts.
+        XCTAssertEqual(brand.stores.appStoreID, "6804193865")
+    }
+
+    func testRateTheAppOpensTheWriteAReviewScreen() {
+        // `action=write-review` lands on the review sheet, not the listing top.
+        XCTAssertEqual(
+            brand.stores.writeReviewURL.absoluteString,
+            "https://apps.apple.com/app/id6804193865?action=write-review"
+        )
+    }
+
     func testKkbCanDoEverythingExceptImportAPlan() {
         XCTAssertTrue(brand.capabilities.aiGeneration)
         XCTAssertTrue(brand.capabilities.readyMadePlans)

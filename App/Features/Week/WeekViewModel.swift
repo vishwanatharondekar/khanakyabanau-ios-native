@@ -63,6 +63,8 @@ final class WeekViewModel {
 
     // Long-running AI work.
     private(set) var isGenerating = false
+    /// What the generation loader shows; set with `isGenerating`, nil otherwise.
+    private(set) var generationLoad: GenerationLoad?
     private(set) var shoppingState: ShoppingPaneState = .probing
     /// The in-flight probe-or-generate, so a second open cannot start a second one.
     private var shoppingTask: Task<Void, Never>?
@@ -461,6 +463,16 @@ final class WeekViewModel {
         guard canEdit else { return }
         isAIPromptOpen = false
         isGenerating = true
+        generationLoad = GenerationLoad.describe(
+            plan: plan,
+            enabledTypes: enabledTypes,
+            moodCuisines: moodCuisines,
+            cuisines: cuisinePreferences,
+            ingredients: ingredients,
+            restrictToIngredients: restrictToIngredients,
+            vegetarian: env.settings.isVegetarian
+        )
+        var generatedWeek: String?
 
         // Fired at request time rather than on success, matching the other clients,
         // so abandoned and failed attempts still show up in the funnel.
@@ -493,6 +505,7 @@ final class WeekViewModel {
             // Fill-empty-only: generation never overwrites a dish the user chose.
             plan = plan.mergingFillingEmpty(with: generated)
             await save(prepTargets: [], prepWholeWeek: true)
+            generatedWeek = weekStartDate
             await resolveImages()
             if !moodCuisines.isEmpty {
                 env.analytics.track(
@@ -503,11 +516,19 @@ final class WeekViewModel {
         } catch let APIError.guestLimitReached(message, info) {
             guestLimitPrompt = message ?? guestLimitCopy(remaining: info?.remaining ?? 0)
         } catch let error as APIError {
+            env.rating.reportFailure()
             errorMessage = error.userMessage(fallback: "Failed to generate AI suggestions")
         } catch {
+            env.rating.reportFailure()
             errorMessage = "Failed to generate AI suggestions"
         }
         isGenerating = false
+        generationLoad = nil
+        // A new week (not the first, which onboarding fills) is a win for the
+        // rating ask; mood chips are just an input, same win. Reported only
+        // once the loader is gone — the host can't see an in-view overlay, and
+        // image resolution above can outlast its 2-second calm wait.
+        if let generatedWeek { env.rating.reportWeekGenerated(generatedWeek) }
     }
 
     /// The week generated straight after onboarding — port of the webapp

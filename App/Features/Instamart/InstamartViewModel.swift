@@ -113,6 +113,9 @@ final class InstamartViewModel {
     private let track: (AnalyticsEvent) -> Void
     private let now: () -> Date
     private let brand: Brand
+    /// The store-rating ask: a placed order is a win, any failure in the flow
+    /// is friction that rules out asking this session.
+    private weak var rating: (any RatingSignals)?
 
     /// Cached once the edge answers; it does not change under a session.
     private var country: String?
@@ -141,17 +144,19 @@ final class InstamartViewModel {
         gateway: any InstamartGateway,
         track: @escaping (AnalyticsEvent) -> Void = { _ in },
         now: @escaping () -> Date = Date.init,
-        brand: Brand = .current
+        brand: Brand = .current,
+        rating: (any RatingSignals)? = nil
     ) {
         self.gateway = gateway
         self.track = track
         self.now = now
         self.brand = brand
+        self.rating = rating
     }
 
     convenience init(env: AppEnvironment) {
         let analytics = env.analytics
-        self.init(gateway: env.instamart, track: { analytics.track($0) })
+        self.init(gateway: env.instamart, track: { analytics.track($0) }, rating: env.rating)
     }
 
     // MARK: - Availability
@@ -342,6 +347,7 @@ final class InstamartViewModel {
                     PlacedOrder(order: order, recorded: recorded, weekStartDate: request.weekStartDate)
                 )
                 model.deliverPending()
+                model.rating?.reportWin(.orderPlaced)
                 model.trackEvent(AnalyticsEvents.Shopping.swiggyOrderPlaced, [
                     AnalyticsProperties.total: expectedTotal,
                     AnalyticsProperties.weekStart: request.weekStartDate,
@@ -429,6 +435,7 @@ final class InstamartViewModel {
     /// with its buttons live again, so the user can retry by hand; any other
     /// phase has nothing to stay in and closes.
     private func fail(_ error: any Error, fallback: String) {
+        rating?.reportFailure()
         switch error as? InstamartFailure {
         case .reconnect:
             closeFlow()

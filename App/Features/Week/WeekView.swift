@@ -167,7 +167,7 @@ struct WeekView: View {
             // Shopping is not here any more: it renders its own loader inside
             // its pane, because building a list must not block navigation.
             if model.isGenerating {
-                FullScreenLoader(message: "Cooking up suggestions")
+                MealGenerationLoader(load: model.generationLoad)
             }
         }
         .sheet(item: $model.editing) { target in

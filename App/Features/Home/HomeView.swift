@@ -21,6 +21,7 @@ enum AppTab: String, Hashable {
 struct HomeView: View {
     @Environment(\.app) private var env
     @Environment(SessionStore.self) private var session
+    @Environment(\.openURL) private var openURL
 
     @State private var tab: AppTab = .today
     @State private var path: [AppRoute] = []
@@ -60,7 +61,8 @@ struct HomeView: View {
                     session.wantsSignIn = true
                     Task { await session.signOut() }
                 },
-                onOpenAccount: { showingAccount = true }
+                onOpenAccount: { showingAccount = true },
+                onRateApp: rateApp
             )
             .tabItem { Label("Me", systemImage: "person") }
             .tag(AppTab.me)
@@ -78,7 +80,12 @@ struct HomeView: View {
         .sheet(item: $videoContext) { context in
             RecipeVideoSheet(context: context) { videoContext = nil }
         }
+        // Today's drill-downs (Tomorrow, Meal Detail) are not a main tab; the
+        // path only matters while Today is showing.
+        .ratingPromptHost(onMainTab: tab != .today || path.isEmpty)
         .task {
+            // The launch's didBecomeActive can fire before this view exists.
+            env.rating.onForeground()
             if weekModel == nil {
                 let created = WeekViewModel(env: env)
                 created.cuisinePreferences = session.user?.cuisinePreferences ?? []
@@ -95,6 +102,7 @@ struct HomeView: View {
             consumePendingDestination()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            env.rating.onForeground()
             Task {
                 await env.push.refreshAuthorizationStatus()
                 // Local reminders only extend as far as the last time the app ran,
@@ -116,6 +124,22 @@ struct HomeView: View {
             guard let instamartModel else { return }
             Task { await instamartModel.refresh(user: user) }
         }
+    }
+
+    /// The "Rate the app" row: straight to the App Store's write-a-review
+    /// screen, never `requestReview` (its quota could make the tap do nothing).
+    /// Counts as having rated, so no automatic ask for a year.
+    private func rateApp() {
+        openURL(Brand.current.stores.writeReviewURL)
+        env.rating.recordManualRate()
+        env.analytics.track(
+            AnalyticsEvents.Rating.linkOpen,
+            category: AnalyticsEvents.Category.rating,
+            parameters: [
+                AnalyticsProperties.source: "me",
+                AnalyticsProperties.destination: "store_app",
+            ]
+        )
     }
 
     /// Switching destination is tracked here rather than in `MainNav`, so the
