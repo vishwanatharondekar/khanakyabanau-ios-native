@@ -22,12 +22,11 @@ final class WidgetSnapshotWriter {
     private let reloadTimelines: () -> Void
     private let isAuthenticated: () -> Bool
 
-    /// Re-entrancy guard.
+    /// Re-entrancy guard: a rebuild asked for while one is running is dropped.
     ///
-    /// `rebuild()` loads weeks through `MealRepository`, and that is the very
-    /// thing whose change hook triggers a rebuild — so without this the writer
-    /// re-triggers itself forever, hammering the API from a background Task with
-    /// nothing on screen to show for it.
+    /// This is not what stops the writer re-triggering itself — the guard is
+    /// down again before a hook queued by its own reads would run. Reading
+    /// quietly does that; see `following(_:…)`.
     ///
     /// A plain flag rather than a queue: the rebuild reads whatever is current
     /// when it runs, so a change arriving mid-rebuild is either already included
@@ -50,6 +49,46 @@ final class WidgetSnapshotWriter {
         self.loadWeek = loadWeek
         self.isAuthenticated = isAuthenticated
         self.reloadTimelines = reloadTimelines
+    }
+
+    /// A writer that keeps in step with `meals`: it reads weeks through it, and
+    /// rebuilds whenever it resolves or saves a week the widget could be showing.
+    ///
+    /// Here rather than in the composition root so the two halves of that
+    /// cycle are wired, and tested, in one place.
+    static func following(
+        _ meals: MealRepository,
+        settings: SettingsRepository,
+        container: WidgetContainer? = WidgetContainer.shared(),
+        isAuthenticated: @escaping () -> Bool,
+        reloadTimelines: @escaping () -> Void = { WidgetCenter.shared.reloadAllTimelines() }
+    ) -> WidgetSnapshotWriter {
+        let writer = WidgetSnapshotWriter(
+            container: container,
+            settings: settings,
+            // Quietly: the writer's own reads are not changes. Announced, each
+            // one queued another rebuild, which read again, and so on for as
+            // long as the app was open — neither the window check below (these
+            // are always covered weeks) nor `isRebuilding` (lowered before the
+            // queued rebuild runs) stopped it.
+            loadWeek: { [weak meals] week in
+                guard let meals else { throw APIError.unauthorized }
+                return try await meals.week(week, announcingChange: false)
+            },
+            isAuthenticated: isAuthenticated,
+            reloadTimelines: reloadTimelines
+        )
+
+        // Rebuild only for a week the widget could actually be showing. Every
+        // other week the app loads — history, whatever the user is browsing —
+        // would otherwise spend a widget reload on data nobody can see.
+        meals.onWeekChanged = { [weak writer] weekStartDate in
+            guard WidgetWindow.covers(weekStartDate: weekStartDate, today: .today()) else { return }
+            Task { @MainActor [weak writer] in
+                await writer?.rebuild()
+            }
+        }
+        return writer
     }
 
     /// Rebuild and publish the snapshot.

@@ -24,9 +24,14 @@ final class MealRepository {
 
     /// The GET creates an empty plan server-side when none exists, so this never
     /// 404s and callers don't need a "no plan yet" branch.
-    func week(_ weekStartDate: String) async throws -> MealPlan {
+    ///
+    /// `announcingChange: false` skips `onWeekChanged`. Only the widget writer
+    /// passes it: it reads through here to rebuild, so announcing its own reads
+    /// asked it to rebuild again — forever, three GETs a second, for as long as
+    /// the app stayed open.
+    func week(_ weekStartDate: String, announcingChange: Bool = true) async throws -> MealPlan {
         let plan = try await api.send(Endpoints.week(weekStartDate), as: MealPlan.self)
-        onWeekChanged?(weekStartDate)
+        if announcingChange { onWeekChanged?(weekStartDate) }
         return plan.normalizingImageURLs(MealImageURLs.absolutize)
     }
 
