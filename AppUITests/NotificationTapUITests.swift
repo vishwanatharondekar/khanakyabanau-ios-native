@@ -70,7 +70,9 @@ final class NotificationTapUITests: XCTestCase {
 
         // The tap must reach Tomorrow. A crash would relaunch the app at Home
         // instead, which is exactly what this distinguishes.
-        let heading = app.staticTexts["COMING UP"]
+        let heading = app.staticTexts
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow · "))
+            .firstMatch
         XCTAssertTrue(
             heading.waitForExistence(timeout: networkTimeout),
             "Tapping the reminder did not open Tomorrow — the app may have crashed"

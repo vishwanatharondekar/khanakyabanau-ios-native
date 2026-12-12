@@ -155,6 +155,16 @@ struct WeekView: View {
                                 }
                             )
                         }
+
+                        // Seven days is a long scroll, and the bottom of it had
+                        // nothing to do next — the only way on was back up to
+                        // the picker. Switching week shows the spinner, so the
+                        // next week opens at its top, not here.
+                        if let next = nextChipAfter(model.weekStartDate, in: model.chips) {
+                            NextWeekLink(chip: next) {
+                                Task { await model.selectWeek(next.weekStartDate) }
+                            }
+                        }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 16)
@@ -213,6 +223,44 @@ struct WeekView: View {
             )
         }
         .kkbToast($model.toast)
+    }
+}
+
+/// The way on, at the end of the week.
+///
+/// The same destination the picker already offers, put where someone ends up
+/// rather than where they started. Named from the chip rather than hardcoded,
+/// so it reads "Plan next week" from this week and "Go to 21 Sep" from the last
+/// week of an imported multi-week plan — the same words the picker uses for the
+/// same place. Dashed so it doesn't read as one more meal card.
+///
+/// Mirrors the webapp's `components/planner/NextWeekLink.tsx`.
+private struct NextWeekLink: View {
+    var chip: WeekChip
+    var onSelect: () -> Void
+
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 8) {
+                Text(chip.kind == .nextWeek ? "Plan next week" : "Go to \(chip.label)")
+                    .kkbFont(.labelLarge)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundStyle(Kkb.accentText)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 18)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(
+                        // Adaptive: a fixed terracotta200 glares in dark mode.
+                        Kkb.accent.opacity(0.45),
+                        style: StrokeStyle(lineWidth: 1, dash: [6, 4])
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 }
 

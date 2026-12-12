@@ -81,4 +81,27 @@ final class WeekChipsTests: XCTestCase {
         XCTAssertFalse(isOffRails("2026-09-07", in: chips))
         XCTAssertFalse(isOffRails("2026-09-14", in: chips))
     }
+
+    // MARK: - nextChipAfter
+
+    func testOffersNextWeekFromThisWeek() {
+        let chips = buildWeekChips(today: tuesday, weeksWithPlans: [])
+        XCTAssertEqual(nextChipAfter("2026-09-07", in: chips)?.weekStartDate, "2026-09-14")
+    }
+
+    func testOffersNothingPastTheEndOfTheStrip() {
+        let chips = buildWeekChips(today: tuesday, weeksWithPlans: [])
+        XCTAssertNil(nextChipAfter("2026-09-14", in: chips))
+    }
+
+    func testWalksOnToAFurtherWeekThatHoldsAPlan() {
+        let chips = buildWeekChips(today: tuesday, weeksWithPlans: ["2026-09-21"])
+        XCTAssertEqual(nextChipAfter("2026-09-14", in: chips)?.weekStartDate, "2026-09-21")
+        XCTAssertNil(nextChipAfter("2026-09-21", in: chips))
+    }
+
+    func testOffersNothingFromAWeekThatIsOffTheStrip() {
+        let chips = buildWeekChips(today: tuesday, weeksWithPlans: [])
+        XCTAssertNil(nextChipAfter("2026-03-02", in: chips))
+    }
 }

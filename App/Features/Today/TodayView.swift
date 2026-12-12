@@ -156,15 +156,11 @@ struct TodayMealCard: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
                         Text(type.emoji).font(.system(size: 22))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("COURSE")
-                                .font(.system(size: 9, weight: .semibold))
-                                .tracking(4)
-                                .foregroundStyle(Kkb.textSecondary)
-                            Text(type.displayName)
-                                .kkbFont(.displayMedium)
-                                .foregroundStyle(type.chipText)
-                        }
+                        // No "COURSE" eyebrow: it was the same word on every
+                        // card and said nothing the name doesn't.
+                        Text(type.displayName)
+                            .kkbFont(.displayMedium)
+                            .foregroundStyle(type.chipText)
                         Spacer()
                     }
 

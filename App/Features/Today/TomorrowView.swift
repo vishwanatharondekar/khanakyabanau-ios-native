@@ -90,10 +90,6 @@ struct TomorrowView: View {
             .accessibilityLabel("Back")
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("COMING UP")
-                    .kkbFont(.sectionLabel)
-                    .tracking(5)
-                    .foregroundStyle(Kkb.sageText)
                 Text("Tomorrow · \(model.tomorrow.day.displayName)")
                     .kkbFont(.displayMedium)
                     .italic()

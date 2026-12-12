@@ -73,3 +73,19 @@ public func buildWeekChips(
 public func isOffRails(_ weekStartDate: String, in chips: [WeekChip]) -> Bool {
     !chips.contains { $0.weekStartDate == weekStartDate }
 }
+
+/// The week the strip offers after this one, or nil at the end of it.
+///
+/// Bounded by the strip on purpose. Always offering "+1 week" would be the old
+/// pager again, one link at a time — the strip exists to say which weeks are
+/// worth going to, and this asks it rather than counting.
+///
+/// Nil for a week that is off the strip entirely: someone arriving from a
+/// months-old reminder has no "next" worth naming, and the way back is the
+/// picker.
+public func nextChipAfter(_ weekStartDate: String, in chips: [WeekChip]) -> WeekChip? {
+    guard let index = chips.firstIndex(where: { $0.weekStartDate == weekStartDate }),
+          index + 1 < chips.count
+    else { return nil }
+    return chips[index + 1]
+}

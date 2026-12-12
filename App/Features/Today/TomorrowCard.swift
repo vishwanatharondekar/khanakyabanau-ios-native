@@ -30,15 +30,9 @@ struct TomorrowCard: View {
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Kkb.cream50)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("COMING UP")
-                            .kkbFont(.sectionLabel)
-                            .tracking(5)
-                            .foregroundStyle(Kkb.sageText)
-                        Text("Tomorrow · \(section.day.displayName)  \(section.date.shortMonthName) \(section.date.day)")
-                            .kkbFont(.displaySmall)
-                            .foregroundStyle(Kkb.textPrimary)
-                    }
+                    Text("Tomorrow · \(section.day.displayName)  \(section.date.shortMonthName) \(section.date.day)")
+                        .kkbFont(.displaySmall)
+                        .foregroundStyle(Kkb.textPrimary)
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.system(size: 13, weight: .semibold))
