@@ -56,7 +56,12 @@ final class FakeInstamartGateway: InstamartGateway {
         return try statusResult.get()
     }
 
-    func connectURL() async throws -> URL { try connectResult.get() }
+    private(set) var connectCalls = 0
+
+    func connectURL() async throws -> URL {
+        connectCalls += 1
+        return try connectResult.get()
+    }
 
     func disconnect() async throws {}
 
@@ -121,7 +126,8 @@ enum InstamartFixtures {
         scoped: ScopedShoppingList(ingredients: ["onion", "tomato", "saffron"]),
         haveAlready: ["salt", "rice"],
         isVegetarian: true,
-        weekStartDate: week
+        weekStartDate: week,
+        toBuyCount: 3
     )
 
     static let flaggedUser = User(id: "u1", name: "Asha", features: UserFeatures(swiggyInstamart: true))

@@ -2,13 +2,17 @@ import KhanaKit
 import SwiftUI
 
 extension InstamartPhase {
-    /// The phases that are a sheet. Connecting is not: Swiggy's own page is up
-    /// in the auth session, and a sheet left behind it would be the first thing
-    /// the user saw on coming back, before the status check had said anything.
+    /// The phases that are a sheet: every one but idle.
+    ///
+    /// Connecting included. Sign-in always starts from the explainer, which is
+    /// a sheet, and Swiggy's page is presented over it — so the sheet must not
+    /// be mid-dismissal when the authentication session looks for somewhere to
+    /// present from. Coming back, the same sheet shows "Waiting for Swiggy…"
+    /// for the moment the status check takes, then the cart building.
     var showsSheet: Bool {
         switch self {
-        case .building, .review, .placed: true
-        case .idle, .connecting: false
+        case .explaining, .connecting, .building, .review, .placed: true
+        case .idle: false
         }
     }
 
@@ -25,7 +29,8 @@ extension InstamartPhase {
 ///
 /// Present with `.sheet(isPresented:)` bound to `phase.showsSheet`, whose
 /// setter calls `model.dismiss()` — that cancels a build, refuses while an
-/// order is being placed, and otherwise closes. The presenter also sets
+/// order is being placed, and otherwise closes. Swiggy's sign-in is attached
+/// here, not to the pane, because it is presented over this sheet. The presenter also sets
 /// `.interactiveDismissDisabled` while placing, so nothing on screen can look
 /// closed while the order's outcome is still on its way.
 struct InstamartSheet: View {
@@ -42,6 +47,16 @@ struct InstamartSheet: View {
         let phase = model.phase.showsSheet ? model.phase : (shown ?? model.phase)
         KkbBackground {
             switch phase {
+            case let .explaining(returning, opening):
+                InstamartExplainerView(
+                    itemCount: buildingNames.count,
+                    returning: returning,
+                    opening: opening,
+                    onContinue: { Task { await model.continueSignIn() } },
+                    onCancel: { model.dismiss() }
+                )
+            case .connecting:
+                InstamartConnectingView()
             case .building:
                 InstamartBuildingView(names: buildingNames)
             case let .review(review):
@@ -53,10 +68,11 @@ struct InstamartSheet: View {
                 )
             case let .placed(order, stillToBuy):
                 InstamartPlacedView(order: order, stillToBuy: stillToBuy, onDone: { model.dismissPlaced() })
-            case .idle, .connecting:
+            case .idle:
                 Color.clear
             }
         }
+        .swiggySignIn(model)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         // A sheet is drawn above the presenter, so the presenter's toast would
@@ -71,6 +87,117 @@ struct InstamartSheet: View {
         .onChange(of: model.phase) { _, new in
             if new.showsSheet { shown = new }
         }
+    }
+}
+
+// MARK: - Explaining
+
+/// What happens next, before anyone is sent to Swiggy's login page.
+///
+/// Production logs from Nov–Dec 2026 showed most people who tapped the button
+/// never came back from that page. Being dropped onto another company's login
+/// screen unannounced — with no idea whether anything will be bought, or how
+/// it is paid for — is what this answers, before the jump rather than after it.
+/// A lapsed session gets the short "again" form: Swiggy's sessions last five
+/// days, so a weekly shopper knows the steps and needs only the reason.
+///
+/// Port of the webapp's `SwiggySignInExplainer.tsx`; the copy is the same.
+struct InstamartExplainerView: View {
+    var itemCount: Int
+    var returning: Bool
+    var opening: Bool
+    var onContinue: () -> Void
+    var onCancel: () -> Void
+
+    static let steps: [(title: String, detail: String)] = [
+        ("Log in to Swiggy",
+         "Use the phone number you order with on Swiggy, and the OTP it sends. You come straight back here."),
+        ("Check your cart",
+         "Each item is matched to an Instamart product. You see every pack and the total before you order."),
+        ("Pay cash on delivery",
+         "Instamart delivers, and you pay when it arrives. No card details needed."),
+    ]
+
+    var body: some View {
+        let items = "\(itemCount) item\(itemCount == 1 ? "" : "s")"
+
+        VStack(alignment: .leading, spacing: 0) {
+            InstamartSheetHeader(
+                title: returning ? "Log in to Swiggy again" : "Order this list on Instamart",
+                trailing: nil
+            )
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if returning {
+                        Text("Swiggy signs you out every few days. Log in again and your cart of \(items) starts building as soon as you are back. Nothing is ordered until you confirm.")
+                            .kkbFont(.bodyMedium)
+                            .foregroundStyle(Kkb.textPrimary)
+                    } else {
+                        Text("\(items) from this list, delivered by Instamart. Nothing is ordered until you confirm.")
+                            .kkbFont(.bodyMedium)
+                            .foregroundStyle(Kkb.textPrimary)
+                        ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
+                            HStack(alignment: .top, spacing: 12) {
+                                Text("\(index + 1)")
+                                    .kkbFont(.labelLarge)
+                                    .foregroundStyle(Kkb.accentText)
+                                    .frame(width: 26, height: 26)
+                                    .background(Circle().fill(Kkb.terracottaSurface))
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(step.title)
+                                        .kkbFont(.titleMedium)
+                                        .foregroundStyle(Kkb.textPrimary)
+                                    Text(step.detail)
+                                        .kkbFont(.bodySmall)
+                                        .foregroundStyle(Kkb.textSecondary)
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(spacing: 10) {
+                InstamartPillButton(title: "Not now", filled: false, isEnabled: !opening, action: onCancel)
+                    .fixedSize()
+                KkbPrimaryButton(
+                    title: opening ? "Opening Swiggy…" : returning ? "Log in to Swiggy" : "Continue to Swiggy",
+                    isLoading: opening,
+                    isEnabled: !opening,
+                    action: onContinue
+                )
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+        }
+    }
+}
+
+/// Behind Swiggy's page while it is up, and on screen for the moment the
+/// status check takes once it closes.
+private struct InstamartConnectingView: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            ProgressView().tint(Kkb.accent)
+            Text("Waiting for Swiggy…")
+                .kkbFont(.displaySmall)
+                .italic()
+                .foregroundStyle(Kkb.textPrimary)
+            Text("Finish logging in on Swiggy's page to carry on.")
+                .kkbFont(.bodyMedium)
+                .foregroundStyle(Kkb.textSecondary)
+                .multilineTextAlignment(.center)
+            PoweredBySwiggy()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

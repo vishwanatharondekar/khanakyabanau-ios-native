@@ -54,7 +54,9 @@ private struct SwiggySignInModifier: ViewModifier {
 
 extension View {
     /// Runs Swiggy's sign-in for `model` whenever it wants one. Attach once,
-    /// to a view that is on screen while the Instamart button is.
+    /// to the Instamart sheet: sign-in always starts from its explainer, and
+    /// the session is presented over it — a sheet still dismissing when the
+    /// session went looking for somewhere to present was the risk this avoids.
     func swiggySignIn(_ model: InstamartViewModel) -> some View {
         modifier(SwiggySignInModifier(model: model))
     }

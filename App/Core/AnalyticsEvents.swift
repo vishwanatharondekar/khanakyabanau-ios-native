@@ -83,6 +83,20 @@ enum AnalyticsEvents {
         /// A checkout came back 2xx — an order exists. Carries the confirmed
         /// `total`. Android's `SWIGGY_ORDER_PLACED`.
         static let swiggyOrderPlaced = "swiggy_order_placed"
+
+        // The rest of the Instamart funnel, one event per step, named as on
+        // the web and Android. Table: the webapp's feature-readmes/SWIGGY_INSTAMART.md.
+        static let swiggyButtonShown = "swiggy_button_shown"
+        static let swiggyButtonTap = "swiggy_button_tap"
+        static let swiggyExplainerShown = "swiggy_explainer_shown"
+        static let swiggyExplainerDismiss = "swiggy_explainer_dismiss"
+        static let swiggySignInStart = "swiggy_signin_start"
+        static let swiggySignInResult = "swiggy_signin_result"
+        static let swiggyCartBuildFailed = "swiggy_cart_build_failed"
+        static let swiggyCartRebuild = "swiggy_cart_rebuild"
+        static let swiggyOrderConfirm = "swiggy_order_confirm"
+        static let swiggyOrderFailed = "swiggy_order_failed"
+        static let swiggyReviewCancel = "swiggy_review_cancel"
     }
 
     enum Share {
@@ -146,6 +160,16 @@ enum AnalyticsProperties {
     static let missedCount = "missed_count"
     /// The To-pay figure the user confirmed at checkout, in rupees.
     static let total = "total"
+    /// Instamart funnel properties (`trigger` and `item_count` are shared, above).
+    static let connected = "connected"
+    static let hadSession = "had_session"
+    static let toBuyCount = "to_buy_count"
+    static let variant = "variant"
+    static let outcome = "outcome"
+    static let reason = "reason"
+    static let stage = "stage"
+    static let keptCount = "kept_count"
+    static let removedCount = "removed_count"
     /// Rating ask: distinct days the app was used, and which ask this is.
     static let activeDays = "active_days"
     static let askNumber = "ask_number"

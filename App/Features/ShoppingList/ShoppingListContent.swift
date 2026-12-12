@@ -74,10 +74,10 @@ struct ShoppingListContent: View {
                 // cancel of something that cannot be cancelled.
                 .interactiveDismissDisabled(instamart.phase.isPlacing)
         }
-        .swiggySignIn(instamart)
         // The sheet shows Instamart's messages while it is up; this shows them
-        // otherwise — "Reconnect Swiggy to order.", a repriced cart that closed
-        // the review. Exactly one of the two bindings is non-nil at a time.
+        // otherwise — "Swiggy is not connected yet.", a repriced cart that
+        // closed the review. Swiggy's sign-in is attached to the sheet, which
+        // it is presented over. Exactly one of the two bindings is non-nil at a time.
         .kkbToast(Binding(
             get: { instamart.phase.showsSheet ? nil : instamart.message },
             set: { instamart.message = $0 }
@@ -99,7 +99,8 @@ struct ShoppingListContent: View {
             scoped: model.scoped,
             haveAlready: model.cartHaveAlready,
             isVegetarian: session.user?.dietaryPreferences?.isVegetarian ?? false,
-            weekStartDate: model.weekStartDate
+            weekStartDate: model.weekStartDate,
+            toBuyCount: model.toBuyCount
         )
         Task { await instamart.order(request) }
     }
@@ -360,6 +361,12 @@ struct ShoppingListContent: View {
             HStack(spacing: 10) {
                 if showInstamart {
                     instamartAction(model)
+                        // The top of the funnel: the button is on screen. Only
+                        // drawn when Instamart is offered, and the model counts
+                        // each week once, so re-renders do not add to it.
+                        .task(id: model.weekStartDate) {
+                            instamart.onButtonShown(week: model.weekStartDate, toBuyCount: model.toBuyCount)
+                        }
                 } else {
                     footerAction(
                         "Share", systemImage: "square.and.arrow.up", isEnabled: model.canExport
