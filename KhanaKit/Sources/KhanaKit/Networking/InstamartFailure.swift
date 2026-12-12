@@ -3,9 +3,15 @@ import Foundation
 /// Whether Instamart ordering is on for this user, and if so whether Swiggy is
 /// connected. `.unavailable` is the server's 404 — deployment switch off or the
 /// user unflagged — and hides the button; it is a normal answer, not a failure.
+///
+/// `.lapsed` is not connected, but signed in before: the token on file has
+/// expired. Swiggy's tokens last five days and cannot be refreshed, so a weekly
+/// shopper meets it most weeks, and is owed the reason for the repeat login
+/// rather than the first-time walkthrough.
 public enum InstamartAvailability: Sendable, Hashable {
     case unavailable
     case disconnected
+    case lapsed
     case connected
 
     /// The answer `GET api/groceries/status` gave, or nil when the status says
@@ -18,7 +24,8 @@ public enum InstamartAvailability: Sendable, Hashable {
         guard (200...299).contains(status) else { return nil }
         let response = (try? JSONDecoder().decode(GroceriesStatusResponse.self, from: body))
             ?? GroceriesStatusResponse()
-        return response.connected ? .connected : .disconnected
+        if response.connected { return .connected }
+        return response.expiresAt != nil ? .lapsed : .disconnected
     }
 
     public static func from(_ response: RawResponse) -> InstamartAvailability? {
@@ -38,8 +45,11 @@ public enum InstamartFailure: Error, Hashable, Sendable {
     case expired(message: String)
     /// 429: Swiggy is throttling us. Shown, never retried automatically.
     case rateLimited(message: String, retryAfterSeconds: Int?)
-    /// Anything else — 422s (address, minimum order, ceiling) included — in the server's words.
-    case rejected(message: String)
+    /// Anything else — 422s (address, minimum order, ceiling) included — in the
+    /// server's words. `code` is the server's machine-readable name for it
+    /// (`over_limit`, `no_address`…) and `status` the HTTP status; both are for
+    /// the funnel's `reason` (`funnelReason`), not for the UI.
+    case rejected(message: String, code: String? = nil, status: Int? = nil)
     /// Checkout only: the request may or may not have reached Swiggy (timeout,
     /// dropped connection, unreadable 2xx). Unlike every other case this one
     /// does *not* mean "no order was placed", so the UI must not offer "try
@@ -63,7 +73,7 @@ public enum InstamartFailure: Error, Hashable, Sendable {
     public var message: String {
         switch self {
         case let .reconnect(message), let .repriced(message), let .expired(message),
-             let .rejected(message), let .checkoutUnconfirmed(message):
+             let .rejected(message, _, _), let .checkoutUnconfirmed(message):
             message
         case let .rateLimited(message, _):
             message
@@ -101,7 +111,10 @@ public enum InstamartFailure: Error, Hashable, Sendable {
                 .flatMap { $0 >= 0 ? $0 : nil }
             return .rateLimited(message: message, retryAfterSeconds: seconds)
         }
-        return .rejected(message: message)
+        // Only a plain word is trusted as a code: it ends up in analytics.
+        let code = object?["code"]?.stringValue
+            .flatMap { $0.range(of: #"^[a-z_]{1,40}$"#, options: .regularExpression) != nil ? $0 : nil }
+        return .rejected(message: message, code: code, status: status)
     }
 
     /// `from(status:body:retryAfter:fallback:)` for a `APIClient.sendRaw` result.
@@ -117,4 +130,19 @@ public enum InstamartFailure: Error, Hashable, Sendable {
 
 extension InstamartFailure: LocalizedError {
     public var errorDescription: String? { message }
+}
+
+/// Why a groceries call failed, as the funnel events' `reason`: the server's
+/// `code` when it sent one, else a fixed name per failure. Same values as the
+/// web's `failureReason` (lib/swiggy/funnel.ts) and Android's `funnelReason`.
+public func funnelReason(_ error: any Error) -> String {
+    switch error as? InstamartFailure {
+    case .reconnect: "reconnect"
+    case .repriced: "repriced"
+    case .expired: "cart_expired"
+    case .rateLimited: "rate_limited"
+    case .checkoutUnconfirmed: "unconfirmed"
+    case let .rejected(_, code, status): code ?? status.map { "http_\($0)" } ?? "rejected"
+    case nil: "network"
+    }
 }

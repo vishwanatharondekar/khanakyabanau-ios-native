@@ -7,8 +7,10 @@ enum InstamartOffer: Hashable {
     /// 404, or any failure finding out. Every unknown lands here — showing a
     /// button that cannot work is worse than not showing it.
     case hidden
-    /// Offered. `connected` false means the tap opens Swiggy's sign-in first.
-    case available(connected: Bool)
+    /// Offered. `connected` false means the tap explains, then opens Swiggy's
+    /// sign-in. `hadSession`: signed in before and the session lapsed, which
+    /// changes what the explainer says.
+    case available(connected: Bool, hadSession: Bool = false)
 }
 
 /// Swiggy's cart, on screen for confirmation.
@@ -29,6 +31,14 @@ struct InstamartReview: Hashable {
 /// Where the ordering flow is. One at a time; every phase but `.idle` is a sheet.
 enum InstamartPhase: Hashable {
     case idle
+    /// What happens next, before anyone is sent to Swiggy's login page.
+    ///
+    /// Production logs from Nov–Dec 2026 showed most people who tapped the
+    /// button never came back from that page. Nothing has been asked of Swiggy
+    /// yet; `InstamartViewModel.continueSignIn()` is what does. `returning` is
+    /// the short "log in again" form for a lapsed session. `opening` covers the
+    /// fetch of the consent URL, so the tap shows it landed.
+    case explaining(returning: Bool, opening: Bool = false)
     /// Swiggy's sign-in is up (`InstamartViewModel.pendingSignInURL`) and we are
     /// waiting for it to finish — see `InstamartViewModel.signInFinished()`.
     case connecting
@@ -49,6 +59,8 @@ struct OrderRequest: Hashable {
     var haveAlready: [String]
     var isVegetarian: Bool
     var weekStartDate: String
+    /// Items still to buy at the tap — for the funnel's `to_buy_count`.
+    var toBuyCount: Int = 0
 }
 
 /// A checkout that came back 2xx, handed to the week's list. When `recorded`
@@ -75,7 +87,6 @@ struct PlacedOrder: Hashable {
 @MainActor
 @Observable
 final class InstamartViewModel {
-    static let reconnectMessage = "Reconnect Swiggy to order."
     static let notConnectedMessage = "Swiggy is not connected yet."
 
     private(set) var offer: InstamartOffer = .hidden
@@ -125,12 +136,16 @@ final class InstamartViewModel {
     private var availabilityTask: Task<Void, Never>?
     private var userId: String?
 
-    /// Held across `.connecting`; consumed by the build that follows.
+    /// Held across `.explaining` and `.connecting`; consumed by the build that
+    /// follows.
     private var pending: OrderRequest?
     /// The request behind the current building/review, for its week.
     private var active: OrderRequest?
     /// The one in-flight call of the ordering flow, whichever it is.
     private var flowTask: Task<Void, Never>?
+
+    /// The week whose button has been counted as shown this session.
+    private var buttonShownWeek: String?
 
     private var undelivered: [PlacedOrder] = []
     private var reloadOwed = false
@@ -200,6 +215,7 @@ final class InstamartViewModel {
             self.offer = switch availability {
             case .connected: .available(connected: true)
             case .disconnected: .available(connected: false)
+            case .lapsed: .available(connected: false, hadSession: true)
             // The server's 404 and any failure alike: no button.
             case .unavailable, nil: .hidden
             }
@@ -210,23 +226,59 @@ final class InstamartViewModel {
 
     // MARK: - Flow
 
-    /// The Instamart button. Connected: build the cart. Not connected: fetch
-    /// Swiggy's consent URL into `pendingSignInURL` and remember `request`
-    /// for when the sign-in ends.
-    func order(_ request: OrderRequest) async {
-        guard case let .available(connected) = offer, phase == .idle, flowTask == nil else { return }
+    /// The top of the funnel: the button was there to be tapped. Call when the
+    /// Instamart button is on a week's list; counted once per week, and only
+    /// for a button that is actually offered.
+    func onButtonShown(week: String, toBuyCount: Int) {
+        guard case let .available(connected, hadSession) = offer, buttonShownWeek != week else { return }
+        buttonShownWeek = week
+        trackEvent(AnalyticsEvents.Shopping.swiggyButtonShown, [
+            AnalyticsProperties.connected: connected,
+            AnalyticsProperties.hadSession: hadSession,
+            AnalyticsProperties.toBuyCount: toBuyCount,
+            AnalyticsProperties.weekStart: week,
+        ])
+    }
 
+    /// The Instamart button. Connected: build the cart. Not connected: explain
+    /// what signing in to Swiggy involves, remembering `request` for when the
+    /// sign-in ends — `continueSignIn()` is what actually leaves for Swiggy.
+    func order(_ request: OrderRequest) async {
+        guard case let .available(connected, hadSession) = offer, phase == .idle, flowTask == nil else { return }
+
+        trackEvent(AnalyticsEvents.Shopping.swiggyButtonTap, [
+            AnalyticsProperties.connected: connected,
+            AnalyticsProperties.toBuyCount: request.toBuyCount,
+            AnalyticsProperties.weekStart: request.weekStartDate,
+        ])
         if connected {
             await runFlow { await $0.startBuild(request) }
             return
         }
+        pending = request
+        phase = .explaining(returning: hadSession)
+        trackExplainerShown(returning: hadSession, trigger: "tap", week: request.weekStartDate)
+    }
+
+    /// The explainer's Continue: fetch Swiggy's consent URL into
+    /// `pendingSignInURL`. A failure leaves the explainer open, so the retry is
+    /// the same tap.
+    func continueSignIn() async {
+        guard case let .explaining(returning, opening) = phase, !opening, flowTask == nil else { return }
+
+        phase = .explaining(returning: returning, opening: true)
+        let week = pending?.weekStartDate
+        trackEvent(AnalyticsEvents.Shopping.swiggySignInStart, [
+            AnalyticsProperties.variant: Self.variant(returning),
+        ], week: week)
         await runFlow { model in
             do {
                 let url = try await model.gateway.connectURL()
-                model.pending = request
+                guard case .explaining = model.phase else { return }
                 model.phase = .connecting
                 model.pendingSignInURL = url
             } catch {
+                model.trackSignInResult("start_failed", week: week)
                 model.fail(error, fallback: InstamartFailure.Fallback.connect)
             }
         }
@@ -242,7 +294,10 @@ final class InstamartViewModel {
         let request = pending
         pending = nil
         await runFlow { model in
-            switch try? await model.gateway.status() {
+            let status = try? await model.gateway.status()
+            // The status, not the callback, decides: the callback proves nothing.
+            model.trackSignInResult(status == .connected ? "connected" : "not_connected", week: request?.weekStartDate)
+            switch status {
             case .connected:
                 model.offer = .available(connected: true)
                 if let request {
@@ -257,7 +312,7 @@ final class InstamartViewModel {
                 model.message = Self.notConnectedMessage
             // Not connected, or we could not tell — the webapp reads a failed
             // status check as "not connected" too.
-            case .disconnected, nil:
+            case .disconnected, .lapsed, nil:
                 if case .available = model.offer { model.offer = .available(connected: false) }
                 model.phase = .idle
                 model.message = Self.notConnectedMessage
@@ -286,6 +341,10 @@ final class InstamartViewModel {
         let split = InstamartCartLogic.splitForRebuild(
             current: review.build.plan.lines, removed: review.removed, keptSpinIds: keptSpinIds
         )
+        trackEvent(AnalyticsEvents.Shopping.swiggyCartRebuild, [
+            AnalyticsProperties.keptCount: split.kept.count,
+            AnalyticsProperties.removedCount: split.removed.count,
+        ], week: active?.weekStartDate)
         var rebuilding = review
         rebuilding.rebuilding = true
         phase = .review(rebuilding)
@@ -297,6 +356,7 @@ final class InstamartViewModel {
                 guard model.currentReview != nil else { return }
                 model.phase = .review(InstamartReview(build: build, removed: split.removed))
             } catch {
+                model.trackBuildFailed(error, stage: "rebuild", week: model.active?.weekStartDate)
                 model.fail(error, fallback: InstamartFailure.Fallback.rebuild)
             }
         }
@@ -311,6 +371,11 @@ final class InstamartViewModel {
         // Only what Swiggy actually holds: a planned line it left out is not
         // on its way, and recording it would tick it off the list.
         let items = InstamartCartLogic.orderedItems(priced: review.build.priced)
+        trackEvent(AnalyticsEvents.Shopping.swiggyOrderConfirm, [
+            AnalyticsProperties.total: expectedTotal,
+            AnalyticsProperties.itemCount: items.count,
+            AnalyticsProperties.weekStart: request.weekStartDate,
+        ])
         var placing = review
         placing.placing = true
         phase = .review(placing)
@@ -353,6 +418,10 @@ final class InstamartViewModel {
                     AnalyticsProperties.weekStart: request.weekStartDate,
                 ])
             } catch {
+                model.trackEvent(AnalyticsEvents.Shopping.swiggyOrderFailed, [
+                    AnalyticsProperties.reason: funnelReason(error),
+                    AnalyticsProperties.weekStart: request.weekStartDate,
+                ])
                 model.fail(error, fallback: InstamartFailure.Fallback.checkout)
             }
         }
@@ -365,10 +434,20 @@ final class InstamartViewModel {
         switch phase {
         case let .review(review) where review.placing:
             return
-        case .review, .placed:
+        case let .review(review):
+            trackEvent(AnalyticsEvents.Shopping.swiggyReviewCancel, [
+                AnalyticsProperties.itemCount: review.build.priced.filter(\.inCart).count,
+            ], week: active?.weekStartDate)
+        case .placed:
             break
         case .building:
             return cancelBuild()
+        case let .explaining(returning, _):
+            trackEvent(AnalyticsEvents.Shopping.swiggyExplainerDismiss, [
+                AnalyticsProperties.variant: Self.variant(returning),
+            ], week: pending?.weekStartDate)
+            pending = nil
+            pendingSignInURL = nil
         case .connecting:
             pending = nil
             pendingSignInURL = nil
@@ -427,6 +506,7 @@ final class InstamartViewModel {
             ])
         } catch {
             guard phase == .building, !Task.isCancelled else { return }
+            trackBuildFailed(error, stage: "build", week: request.weekStartDate)
             fail(error, fallback: InstamartFailure.Fallback.build)
         }
     }
@@ -437,10 +517,18 @@ final class InstamartViewModel {
     private func fail(_ error: any Error, fallback: String) {
         rating?.reportFailure()
         switch error as? InstamartFailure {
+        // The session lapsed between the status check and Swiggy. This used to
+        // be a toast saying to reconnect, with nothing to tap; it is the
+        // log-in-again explainer now, holding the same request, so signing in
+        // carries straight on to the cart.
         case .reconnect:
-            closeFlow()
-            if case .available = offer { offer = .available(connected: false) }
-            message = Self.reconnectMessage
+            let request = active ?? pending
+            active = nil
+            pending = request
+            pendingSignInURL = nil
+            if case .available = offer { offer = .available(connected: false, hadSession: true) }
+            phase = request != nil ? .explaining(returning: true) : .idle
+            if let request { trackExplainerShown(returning: true, trigger: "reconnect", week: request.weekStartDate) }
         // "Look again", not "something broke": the cart is gone or no longer
         // what was confirmed, so the review closes and the user starts again
         // from the list.
@@ -454,7 +542,7 @@ final class InstamartViewModel {
             message = text
             reloadOwed = true
             deliverPending()
-        case let .rateLimited(text, _), let .rejected(text):
+        case let .rateLimited(text, _), let .rejected(text, _, _):
             stay()
             message = text
         // Offline, timeout, unreadable body: the action's own line.
@@ -470,6 +558,8 @@ final class InstamartViewModel {
             review.rebuilding = false
             review.placing = false
             phase = .review(review)
+        case let .explaining(returning, _):
+            phase = .explaining(returning: returning, opening: false)
         case .placed:
             break
         default:
@@ -500,6 +590,36 @@ final class InstamartViewModel {
             reloadOwed = false
             onReloadShopping()
         }
+    }
+
+    private static func variant(_ returning: Bool) -> String { returning ? "returning" : "first" }
+
+    private func trackExplainerShown(returning: Bool, trigger: String, week: String) {
+        trackEvent(AnalyticsEvents.Shopping.swiggyExplainerShown, [
+            AnalyticsProperties.variant: Self.variant(returning),
+            AnalyticsProperties.trigger: trigger,
+            AnalyticsProperties.weekStart: week,
+        ])
+    }
+
+    private func trackSignInResult(_ outcome: String, week: String?) {
+        trackEvent(AnalyticsEvents.Shopping.swiggySignInResult, [
+            AnalyticsProperties.outcome: outcome,
+        ], week: week)
+    }
+
+    private func trackBuildFailed(_ error: any Error, stage: String, week: String?) {
+        trackEvent(AnalyticsEvents.Shopping.swiggyCartBuildFailed, [
+            AnalyticsProperties.reason: funnelReason(error),
+            AnalyticsProperties.stage: stage,
+        ], week: week)
+    }
+
+    /// For a week that may be unknown: a nil would reach Mixpanel as the string "nil".
+    private func trackEvent(_ action: String, _ parameters: [String: Any], week: String?) {
+        var parameters = parameters
+        if let week { parameters[AnalyticsProperties.weekStart] = week }
+        trackEvent(action, parameters)
     }
 
     private func trackEvent(_ action: String, _ parameters: [String: Any]) {

@@ -38,10 +38,10 @@ final class InstamartFailureTests: XCTestCase {
     /// The webapp's `=== true`: only a JSON boolean counts, and only on a 409 —
     /// the one status the server sends the flags with.
     func testFlagsOnlyCountAsAJSONTrueOnA409() {
-        XCTAssertEqual(failure(409, #"{"error":"x","reconnect":"true"}"#), .rejected(message: "x"))
-        XCTAssertEqual(failure(409, #"{"error":"x","reconnect":false}"#), .rejected(message: "x"))
-        XCTAssertEqual(failure(409, #"{"error":"x","reconnect":1}"#), .rejected(message: "x"))
-        XCTAssertEqual(failure(502, #"{"error":"x","reconnect":true}"#), .rejected(message: "x"))
+        XCTAssertEqual(failure(409, #"{"error":"x","reconnect":"true"}"#), .rejected(message: "x", status: 409))
+        XCTAssertEqual(failure(409, #"{"error":"x","reconnect":false}"#), .rejected(message: "x", status: 409))
+        XCTAssertEqual(failure(409, #"{"error":"x","reconnect":1}"#), .rejected(message: "x", status: 409))
+        XCTAssertEqual(failure(502, #"{"error":"x","reconnect":true}"#), .rejected(message: "x", status: 502))
     }
 
     /// Server order of precedence: reconnect is checked before repriced/expired.
@@ -77,8 +77,38 @@ final class InstamartFailureTests: XCTestCase {
                 422,
                 #"{"error":"Tag one of your Swiggy addresses as Home so we know where to deliver.","ambiguousAddress":true,"candidates":[]}"#
             ),
-            .rejected(message: "Tag one of your Swiggy addresses as Home so we know where to deliver.")
+            .rejected(message: "Tag one of your Swiggy addresses as Home so we know where to deliver.", status: 422)
         )
+    }
+
+    // MARK: - Funnel reasons
+    //
+    // Every groceries failure carries a `code` for the funnel events
+    // (feature-readmes/SWIGGY_INSTAMART.md in the webapp). Four different 422s
+    // are four different reasons nobody ordered; the code keeps them apart.
+
+    func testARejectionCarriesTheServersCodeAsItsReason() {
+        let rejected = failure(422, #"{"error":"That order is larger than this feature allows.","code":"over_limit"}"#)
+        XCTAssertEqual(
+            rejected,
+            .rejected(message: "That order is larger than this feature allows.", code: "over_limit", status: 422)
+        )
+        XCTAssertEqual(funnelReason(rejected), "over_limit")
+    }
+
+    func testARejectionWithNoCodeIsReportedByItsStatus() {
+        XCTAssertEqual(funnelReason(failure(503, #"{"error":"no"}"#)), "http_503")
+        // Not a plain word, so not trusted as a code.
+        XCTAssertEqual(funnelReason(failure(422, #"{"code":"<b>"}"#)), "http_422")
+    }
+
+    func testTypedFailuresAndNetworkErrorsHaveFixedReasons() {
+        XCTAssertEqual(funnelReason(InstamartFailure.reconnect(message: "x")), "reconnect")
+        XCTAssertEqual(funnelReason(InstamartFailure.repriced(message: "x")), "repriced")
+        XCTAssertEqual(funnelReason(InstamartFailure.expired(message: "x")), "cart_expired")
+        XCTAssertEqual(funnelReason(InstamartFailure.rateLimited(message: "x", retryAfterSeconds: 30)), "rate_limited")
+        XCTAssertEqual(funnelReason(InstamartFailure.checkoutUnconfirmed()), "unconfirmed")
+        XCTAssertEqual(funnelReason(URLError(.notConnectedToInternet)), "network")
     }
 
     func testAnUnparseableOrEmptyBodyFallsBackToTheCallsMessage() {
@@ -122,6 +152,16 @@ final class InstamartFailureTests: XCTestCase {
         )
         // Not proof of a token, so not connected.
         XCTAssertEqual(InstamartAvailability.from(status: 200, body: Data("{}".utf8)), .disconnected)
+    }
+
+    /// Swiggy's tokens last five days and cannot be refreshed. A token on file
+    /// that has expired means this person signed in before, and is owed the
+    /// reason for doing it again rather than the whole walkthrough.
+    func testAnExpiredTokenOnFileIsALapsedSession() {
+        XCTAssertEqual(
+            InstamartAvailability.from(status: 200, body: Data(#"{"connected":false,"expiresAt":1}"#.utf8)),
+            .lapsed
+        )
     }
 
     func testAnyOtherStatusIsAFailureForTheCallerToType() {

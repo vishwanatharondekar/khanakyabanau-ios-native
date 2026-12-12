@@ -100,15 +100,68 @@ final class InstamartViewModelTests: XCTestCase {
         XCTAssertEqual(gateway.countryCalls, 1)
     }
 
+    // MARK: - Explaining
+    //
+    // Production logs showed most people who tapped the button never came back
+    // from Swiggy's login page. Being dropped onto it unannounced is the step
+    // the explainer exists for, so a tap while signed out opens it and nothing
+    // more.
+
+    func testNotConnectedTheTapExplainsFirstAndAsksSwiggyNothing() async {
+        gateway.statusResult = .success(.disconnected)
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+
+        await model.order(F.request)
+        XCTAssertEqual(model.phase, .explaining(returning: false))
+        XCTAssertEqual(gateway.connectCalls, 0)
+        XCTAssertNil(model.pendingSignInURL)
+    }
+
+    func testALapsedSessionGetsTheLogInAgainExplainer() async {
+        gateway.statusResult = .success(.lapsed)
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+        XCTAssertEqual(model.offer, .available(connected: false, hadSession: true))
+
+        await model.order(F.request)
+        XCTAssertEqual(model.phase, .explaining(returning: true))
+    }
+
+    func testNotNowClosesTheExplainerAndStartsNothing() async {
+        gateway.statusResult = .success(.disconnected)
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+        await model.order(F.request)
+
+        model.dismiss()
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertEqual(gateway.connectCalls, 0)
+        // A later sign-in ending has nothing to finish.
+        await model.signInFinished()
+        XCTAssertTrue(gateway.buildRequests.isEmpty)
+    }
+
+    /// The explainer is a sheet, and it stays up through the sign-in: Swiggy's
+    /// page is presented over it, so nothing is mid-dismissal when the
+    /// authentication session needs somewhere to present from.
+    func testTheSheetStaysUpFromTheExplainerThroughTheSignIn() {
+        XCTAssertTrue(InstamartPhase.explaining(returning: false).showsSheet)
+        XCTAssertTrue(InstamartPhase.explaining(returning: true, opening: true).showsSheet)
+        XCTAssertTrue(InstamartPhase.connecting.showsSheet)
+        XCTAssertFalse(InstamartPhase.idle.showsSheet)
+    }
+
     // MARK: - Connecting
 
-    func testNotConnectedHandsOutTheSignInURLThenBuildsOnceConnected() async {
+    func testNotConnectedContinueHandsOutTheSignInURLThenBuildsOnceConnected() async {
         gateway.statusResult = .success(.disconnected)
         let model = subject()
         await model.refresh(user: F.flaggedUser)
         XCTAssertEqual(model.offer, .available(connected: false))
 
         await model.order(F.request)
+        await model.continueSignIn()
         XCTAssertEqual(model.phase, .connecting)
         XCTAssertEqual(model.pendingSignInURL, URL(string: "https://swiggy.example/consent"))
         XCTAssertTrue(gateway.buildRequests.isEmpty)
@@ -126,9 +179,10 @@ final class InstamartViewModelTests: XCTestCase {
         gate.open(.success(F.firstBuild))
         await finishing.value
         XCTAssertEqual(model.phase, .review(InstamartReview(build: F.firstBuild)))
-        XCTAssertEqual(events.map(\.action), [AnalyticsEvents.Shopping.swiggyCartBuilt])
-        XCTAssertEqual(events.first?.parameters[AnalyticsProperties.matchedCount] as? Int, 2)
-        XCTAssertEqual(events.first?.parameters[AnalyticsProperties.missedCount] as? Int, 1)
+        let built = events.filter { $0.action == AnalyticsEvents.Shopping.swiggyCartBuilt }
+        XCTAssertEqual(built.count, 1)
+        XCTAssertEqual(built.first?.parameters[AnalyticsProperties.matchedCount] as? Int, 2)
+        XCTAssertEqual(built.first?.parameters[AnalyticsProperties.missedCount] as? Int, 1)
     }
 
     func testSignInEndingWithoutAConnectionGoesIdleAndSaysSo() async {
@@ -136,6 +190,7 @@ final class InstamartViewModelTests: XCTestCase {
         let model = subject()
         await model.refresh(user: F.flaggedUser)
         await model.order(F.request)
+        await model.continueSignIn()
 
         await model.signInFinished()
         XCTAssertEqual(model.phase, .idle)
@@ -153,28 +208,47 @@ final class InstamartViewModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .idle)
     }
 
-    func testAFailedConnectURLStaysIdleWithTheConnectLine() async {
+    func testASignInThatCannotStartKeepsTheExplainerOpenToTryAgain() async {
         gateway.statusResult = .success(.disconnected)
         gateway.connectResult = .failure(URLError(.timedOut))
         let model = subject()
         await model.refresh(user: F.flaggedUser)
         await model.order(F.request)
-        XCTAssertEqual(model.phase, .idle)
+        await model.continueSignIn()
+        XCTAssertEqual(model.phase, .explaining(returning: false, opening: false))
         XCTAssertNil(model.pendingSignInURL)
         XCTAssertEqual(model.message, "Could not start Swiggy sign-in.")
     }
 
     // MARK: - Building
 
-    func testALapsedGrantDuringBuildMarksSwiggyDisconnected() async {
+    /// Used to be a toast saying to reconnect, with nothing to tap. It is the
+    /// log-in-again explainer now, holding the same request, so logging in
+    /// carries straight on to the cart.
+    func testALapsedGrantDuringBuildAsksToLogInAgainAndKeepsTheRequest() async {
         gateway.build = { throw InstamartFailure.reconnect(message: "Swiggy session expired") }
         let model = subject()
         await model.refresh(user: F.flaggedUser)
         await model.order(F.request)
 
-        XCTAssertEqual(model.phase, .idle)
-        XCTAssertEqual(model.offer, .available(connected: false))
-        XCTAssertEqual(model.message, "Reconnect Swiggy to order.")
+        XCTAssertEqual(model.phase, .explaining(returning: true))
+        XCTAssertEqual(model.offer, .available(connected: false, hadSession: true))
+        XCTAssertNil(model.message)
+
+        await model.continueSignIn()
+        gateway.build = { F.firstBuild }
+        gateway.statusResult = .success(.connected)
+        await model.signInFinished()
+        XCTAssertEqual(model.phase, .review(InstamartReview(build: F.firstBuild)))
+        XCTAssertEqual(gateway.buildRequests, [F.request.haveAlready, F.request.haveAlready])
+    }
+
+    func testALapsedGrantAtCheckoutAsksToLogInAgain() async {
+        gateway.checkoutReply = { throw InstamartFailure.reconnect(message: "Swiggy session expired") }
+        let model = await inReview()
+
+        await model.placeOrder(expectedTotal: 120)
+        XCTAssertEqual(model.phase, .explaining(returning: true))
     }
 
     func testANetworkFailureDuringBuildClosesWithTheActionsOwnLine() async {
@@ -201,7 +275,7 @@ final class InstamartViewModelTests: XCTestCase {
 
         XCTAssertEqual(model.phase, .idle)
         XCTAssertNil(model.message)
-        XCTAssertTrue(events.isEmpty)
+        XCTAssertFalse(events.contains { $0.action == AnalyticsEvents.Shopping.swiggyCartBuilt })
 
         // And the flow is free for the next tap.
         gateway.build = { F.firstBuild }
@@ -426,6 +500,145 @@ final class InstamartViewModelTests: XCTestCase {
         await model.refresh(user: nil)
         XCTAssertEqual(model.offer, .hidden)
         XCTAssertEqual(model.phase, .idle)
+    }
+
+    // MARK: - Funnel events
+    //
+    // One event per step, named and shaped as on the web and Android, so one
+    // Mixpanel funnel covers all three. The table is in the webapp's
+    // feature-readmes/SWIGGY_INSTAMART.md.
+
+    /// The properties of every `action` event so far.
+    private func fired(_ action: String) -> [[String: Any]] {
+        events.filter { $0.action == action }.map(\.parameters)
+    }
+
+    func testTheButtonIsCountedOncePerWeekWithWhatATapWouldDo() async {
+        gateway.statusResult = .success(.lapsed)
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+
+        model.onButtonShown(week: F.week, toBuyCount: 3)
+        model.onButtonShown(week: F.week, toBuyCount: 3)
+        let shown = fired(AnalyticsEvents.Shopping.swiggyButtonShown)
+        XCTAssertEqual(shown.count, 1)
+        XCTAssertEqual(shown.first?["connected"] as? Bool, false)
+        XCTAssertEqual(shown.first?["had_session"] as? Bool, true)
+        XCTAssertEqual(shown.first?["to_buy_count"] as? Int, 3)
+        XCTAssertEqual(shown.first?["week_start"] as? String, F.week)
+        XCTAssertTrue(events.allSatisfy { $0.category == "shopping" && $0.label == "instamart" })
+    }
+
+    func testAHiddenButtonIsNotCountedAsShown() async {
+        gateway.statusResult = .success(.unavailable)
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+
+        model.onButtonShown(week: F.week, toBuyCount: 3)
+        XCTAssertTrue(fired(AnalyticsEvents.Shopping.swiggyButtonShown).isEmpty)
+    }
+
+    func testTheTapTheExplainerAndPuttingItOffAreRecorded() async {
+        gateway.statusResult = .success(.disconnected)
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+        await model.order(F.request)
+        model.dismiss()
+
+        let tap = fired(AnalyticsEvents.Shopping.swiggyButtonTap)
+        XCTAssertEqual(tap.count, 1)
+        XCTAssertEqual(tap.first?["connected"] as? Bool, false)
+        XCTAssertEqual(tap.first?["to_buy_count"] as? Int, 3)
+        let shown = fired(AnalyticsEvents.Shopping.swiggyExplainerShown)
+        XCTAssertEqual(shown.first?["variant"] as? String, "first")
+        XCTAssertEqual(shown.first?["trigger"] as? String, "tap")
+        let dismissed = fired(AnalyticsEvents.Shopping.swiggyExplainerDismiss)
+        XCTAssertEqual(dismissed.count, 1)
+        XCTAssertEqual(dismissed.first?["variant"] as? String, "first")
+        XCTAssertEqual(dismissed.first?["week_start"] as? String, F.week)
+    }
+
+    func testTheSignInStartingAndAStartThatFailedAreRecorded() async {
+        gateway.statusResult = .success(.lapsed)
+        gateway.connectResult = .failure(URLError(.timedOut))
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+        await model.order(F.request)
+        await model.continueSignIn()
+
+        XCTAssertEqual(fired(AnalyticsEvents.Shopping.swiggySignInStart).first?["variant"] as? String, "returning")
+        XCTAssertEqual(fired(AnalyticsEvents.Shopping.swiggySignInResult).map { $0["outcome"] as? String }, ["start_failed"])
+    }
+
+    func testHowTheSignInCameBackIsRecorded() async {
+        gateway.statusResult = .success(.disconnected)
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+        await model.order(F.request)
+        await model.continueSignIn()
+        await model.signInFinished()
+
+        await model.order(F.request)
+        await model.continueSignIn()
+        gateway.statusResult = .success(.connected)
+        await model.signInFinished()
+
+        XCTAssertEqual(
+            fired(AnalyticsEvents.Shopping.swiggySignInResult).map { $0["outcome"] as? String },
+            ["not_connected", "connected"]
+        )
+    }
+
+    func testALapsedSessionFoundWhileBuildingIsRecordedWithTheExplainerItOpens() async {
+        gateway.build = { throw InstamartFailure.reconnect(message: "Swiggy session expired") }
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+        await model.order(F.request)
+
+        let failed = fired(AnalyticsEvents.Shopping.swiggyCartBuildFailed)
+        XCTAssertEqual(failed.first?["reason"] as? String, "reconnect")
+        XCTAssertEqual(failed.first?["stage"] as? String, "build")
+        let shown = fired(AnalyticsEvents.Shopping.swiggyExplainerShown)
+        XCTAssertEqual(shown.first?["variant"] as? String, "returning")
+        XCTAssertEqual(shown.first?["trigger"] as? String, "reconnect")
+    }
+
+    func testAFailedBuildIsRecordedWithTheServersReason() async {
+        gateway.build = { throw InstamartFailure.rejected(message: "No address", code: "no_address", status: 422) }
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+        await model.order(F.request)
+
+        XCTAssertEqual(fired(AnalyticsEvents.Shopping.swiggyCartBuildFailed).map { $0["reason"] as? String }, ["no_address"])
+    }
+
+    func testItemsTakenOutOfTheCartAreRecorded() async {
+        let model = await inReview()
+        await model.rebuild(keptSpinIds: [])
+
+        let rebuilt = fired(AnalyticsEvents.Shopping.swiggyCartRebuild)
+        XCTAssertEqual(rebuilt.first?["kept_count"] as? Int, 0)
+        XCTAssertEqual(rebuilt.first?["removed_count"] as? Int, F.firstBuild.plan.lines.count)
+    }
+
+    func testTheConfirmAndWhyTheOrderFailedAreRecorded() async {
+        gateway.checkoutReply = {
+            throw InstamartFailure.rejected(message: "Too large", code: "over_limit", status: 422)
+        }
+        let model = await inReview()
+        await model.placeOrder(expectedTotal: 120)
+
+        let confirm = fired(AnalyticsEvents.Shopping.swiggyOrderConfirm)
+        XCTAssertEqual(confirm.first?["total"] as? Double, 120)
+        XCTAssertEqual(confirm.first?["item_count"] as? Int, 1)
+        XCTAssertEqual(fired(AnalyticsEvents.Shopping.swiggyOrderFailed).map { $0["reason"] as? String }, ["over_limit"])
+    }
+
+    func testClosingTheReviewWithoutOrderingIsRecorded() async {
+        let model = await inReview()
+        model.dismiss()
+
+        XCTAssertEqual(fired(AnalyticsEvents.Shopping.swiggyReviewCancel).map { $0["item_count"] as? Int }, [1])
     }
 }
 
