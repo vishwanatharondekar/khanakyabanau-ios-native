@@ -10,6 +10,9 @@ struct ShoppingSession: Identifiable {
     /// `shoppingPlanKey` of the plan this list was built from. Reopening the
     /// tab re-probes when it no longer matches, so an edited menu gets a new list.
     var planKey: String = ""
+    /// Normalized names picked for Instamart (`ShoppingListViewModel.picked`),
+    /// kept here so they outlive the pane's model. A new week is a new session.
+    var picked: Set<String> = []
 }
 
 /// Which slot a dialog or sheet is acting on.
@@ -649,6 +652,13 @@ final class WeekViewModel {
         guard shoppingSession?.weekStartDate == week else { return }
         shoppingSession?.list.haveAlready = haveAlready.sorted()
         shoppingSession?.list.orders = orders
+    }
+
+    /// The list model's picks (`ShoppingListViewModel.onPicksChange`), for the
+    /// same reason as `adoptShoppingState`. Ignored for a week no longer shown.
+    func adoptPicks(weekStartDate week: String, picked: Set<String>) {
+        guard shoppingSession?.weekStartDate == week else { return }
+        shoppingSession?.picked = picked
     }
 
     /// The week's stored list, re-read for free (`cachedOnly`: no AI call, no

@@ -103,4 +103,110 @@ final class ShoppingListViewModelTests: XCTestCase {
         )
         XCTAssertEqual(model.selectedDays.count, 7)
     }
+
+    // MARK: - Picking items for Instamart
+
+    /// Onion and Tomato on Monday, nothing had.
+    private func makePickModel(
+        picked: Set<String> = [],
+        track: ((AnalyticsEvent) -> Void)? = nil
+    ) -> ShoppingListViewModel {
+        let both = [
+            Ingredient(name: "Onion", amount: 300, unit: "g"),
+            Ingredient(name: "Tomato", amount: 200, unit: "g"),
+        ]
+        let model = ShoppingListViewModel(
+            env: AppEnvironment(),
+            list: ShoppingList(
+                categorized: ["Vegetables": both],
+                dayWise: ["monday": ["lunch": MealIngredients(name: "Sabzi", ingredients: both)]]
+            ),
+            weekStartDate: "2026-08-03",
+            instamart: FakeInstamartGateway(),
+            picked: picked,
+            track: track
+        )
+        model.selectedDays = [.monday]
+        return model
+    }
+
+    func testPickingNarrowsTheCartToThePickedItems() {
+        let model = makePickModel()
+        model.togglePick("Onion")
+        XCTAssertEqual(model.instamartCart.names, ["Onion"])
+        XCTAssertEqual(model.instamartCart.pickedCount, 1)
+        XCTAssertEqual(model.instamartCart.toBuyCount, 2)
+    }
+
+    func testAPickThatIsHadIsNotSent() {
+        let model = makePickModel()
+        model.togglePick("Onion")
+        model.toggleHave("Onion")
+        XCTAssertEqual(model.instamartCart.pickedCount, 0)
+        XCTAssertEqual(model.instamartCart.names, ["Tomato"])
+    }
+
+    /// The pane's model is rebuilt on every show, so picks come from the week
+    /// and go back to it.
+    func testPicksAreSeededAndWrittenBack() {
+        let model = makePickModel(picked: ["onion"])
+        XCTAssertEqual(model.instamartCart.pickedCount, 1)
+
+        var written: [Set<String>] = []
+        model.onPicksChange = { written.append($0) }
+        model.togglePick("Tomato")
+        XCTAssertEqual(written, [["onion", "tomato"]])
+    }
+
+    func testPickingTracksTheEventButUnpickingDoesNot() {
+        var events: [AnalyticsEvent] = []
+        let model = makePickModel(track: { events.append($0) })
+        model.togglePick("Onion")
+        model.togglePick("Onion")
+
+        XCTAssertEqual(events.map(\.action), [AnalyticsEvents.Shopping.swiggyItemPick])
+        XCTAssertEqual(events.first?.label, "instamart")
+        XCTAssertEqual(events.first?.parameters[AnalyticsProperties.pickedCount] as? Int, 1)
+        XCTAssertEqual(events.first?.parameters[AnalyticsProperties.weekStart] as? String, "2026-08-03")
+    }
+
+    func testAnOrderClearsThePicks() async {
+        let model = makePickModel()
+        model.togglePick("Onion")
+        var written: [Set<String>] = []
+        model.onPicksChange = { written.append($0) }
+
+        await model.onOrderPlaced(PlacedOrder(
+            order: StoredOrder(orderId: "o1", status: "live"),
+            recorded: true,
+            weekStartDate: "2026-08-03"
+        ))
+
+        XCTAssertTrue(model.picked.isEmpty)
+        XCTAssertEqual(written, [[]])
+    }
+
+    /// A write-back for a week no longer shown is ignored, as ticks are.
+    func testTheWeekKeepsPicksOnlyForTheWeekShown() {
+        let week = WeekViewModel(env: AppEnvironment())
+        week.shoppingSession = ShoppingSession(list: ShoppingList(), weekStartDate: "2026-08-03")
+
+        week.adoptPicks(weekStartDate: "2026-08-10", picked: ["onion"])
+        XCTAssertEqual(week.shoppingSession?.picked, [])
+
+        week.adoptPicks(weekStartDate: "2026-08-03", picked: ["onion"])
+        XCTAssertEqual(week.shoppingSession?.picked, ["onion"])
+    }
+
+    /// Amounts are a right-hand column on iOS, so a row that loses its cart
+    /// button keeps the space: ticking "have" must not shift the amount.
+    func testRowsKeepTheCartButtonsSlotOnceHad() {
+        let model = makePickModel()
+        XCTAssertEqual(model.pickSlot(for: "Onion", offered: true), .button(picked: false))
+        model.togglePick("Onion")
+        XCTAssertEqual(model.pickSlot(for: "Onion", offered: true), .button(picked: true))
+        model.toggleHave("Onion")
+        XCTAssertEqual(model.pickSlot(for: "Onion", offered: true), .placeholder)
+        XCTAssertEqual(model.pickSlot(for: "Tomato", offered: false), .none)
+    }
 }

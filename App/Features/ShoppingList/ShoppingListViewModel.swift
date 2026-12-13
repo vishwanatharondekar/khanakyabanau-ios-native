@@ -51,15 +51,29 @@ final class ShoppingListViewModel {
     /// until the next probe. Wire it to `WeekViewModel.adoptShoppingState`.
     var onStateChange: ((_ haveAlready: Set<String>, _ orders: [StoredOrder]) -> Void)?
 
+    /// Normalized names picked for Instamart with their row's cart button.
+    /// Seeded from, and handed back to, the week (`onPicksChange`) for the same
+    /// reason as `onStateChange`: this model is rebuilt on every show of the
+    /// pane, and picks should survive a trip to Meals and back.
+    private(set) var picked: Set<String>
+    /// Wire it to `WeekViewModel.adoptPicks`.
+    var onPicksChange: ((Set<String>) -> Void)?
+    private let track: (AnalyticsEvent) -> Void
+
     init(
         env: AppEnvironment,
         list: ShoppingList,
         weekStartDate: String,
         instamart: (any InstamartGateway)? = nil,
         reloadList: (() async -> ShoppingList?)? = nil,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        picked: Set<String> = [],
+        track: ((AnalyticsEvent) -> Void)? = nil
     ) {
         self.env = env
+        self.picked = picked
+        let analytics = env.analytics
+        self.track = track ?? { analytics.track($0) }
         self.list = list
         self.weekStartDate = weekStartDate
         self.instamart = instamart ?? env.instamart
@@ -161,6 +175,12 @@ final class ShoppingListViewModel {
         newItems.contains(ShoppingScope.normalizeIngredientName(name))
     }
 
+    /// What Add to Cart sends: the picks still to buy, or the whole list.
+    var instamartCart: InstamartCartList {
+        let scoped = scoped
+        return InstamartPicks.cartList(scoped: scoped, toBuy: itemStates(scoped.ingredients).toBuy, picked: picked)
+    }
+
     func meals(for ingredient: String) -> [String] {
         ingredientMeals[ShoppingScope.normalizeIngredientName(ingredient)] ?? []
     }
@@ -206,6 +226,43 @@ final class ShoppingListViewModel {
             parameters: [AnalyticsProperties.prunedCount: haveAlready.count]
         )
         schedulePersist()
+    }
+
+    /// What ends an ingredient row (`ShoppingListContent.ingredientRow`).
+    enum PickSlot: Equatable {
+        /// Instamart is not offered: the row is as it always was.
+        case none
+        /// Had or ordered: no button, but its space is kept. Amounts are a
+        /// right-hand column, and ticking "have" must not shift one sideways.
+        case placeholder
+        case button(picked: Bool)
+    }
+
+    /// `offered`: Add to Cart is on screen (`InstamartViewModel.offer`).
+    func pickSlot(for name: String, offered: Bool) -> PickSlot {
+        guard offered else { return .none }
+        if isHad(name) || isOrdered(name) { return .placeholder }
+        return .button(picked: picked.contains(ShoppingScope.normalizeIngredientName(name)))
+    }
+
+    /// The row's cart button: pick `name` for Instamart, or unpick it. Picking
+    /// (not unpicking) is the funnel's `swiggy_item_pick` — whether people find
+    /// the button at all.
+    func togglePick(_ name: String) {
+        let key = ShoppingScope.normalizeIngredientName(name)
+        let adding = !picked.contains(key)
+        if adding { picked.insert(key) } else { picked.remove(key) }
+        onPicksChange?(picked)
+        guard adding else { return }
+        track(AnalyticsEvent(
+            action: AnalyticsEvents.Shopping.swiggyItemPick,
+            category: AnalyticsEvents.Category.shopping,
+            label: "instamart",
+            parameters: [
+                AnalyticsProperties.pickedCount: instamartCart.pickedCount,
+                AnalyticsProperties.weekStart: weekStartDate,
+            ]
+        ))
     }
 
     /// If every item in the category is already ticked, untick them all; otherwise
@@ -278,6 +335,9 @@ final class ShoppingListViewModel {
         }
         orders = InstamartOrders.prependOrder(orders, placed.order)
         notifyStateChange()
+        // The picks were for this order.
+        picked = []
+        onPicksChange?(picked)
         if !placed.recorded {
             let week = weekStartDate
             let snapshot = orders
