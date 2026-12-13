@@ -61,6 +61,8 @@ struct OrderRequest: Hashable {
     var weekStartDate: String
     /// Items still to buy at the tap — for the funnel's `to_buy_count`.
     var toBuyCount: Int = 0
+    /// Items picked with their row's cart button; 0 sends the whole list.
+    var pickedCount: Int = 0
 }
 
 /// A checkout that came back 2xx, handed to the week's list. When `recorded`
@@ -249,6 +251,7 @@ final class InstamartViewModel {
         trackEvent(AnalyticsEvents.Shopping.swiggyButtonTap, [
             AnalyticsProperties.connected: connected,
             AnalyticsProperties.toBuyCount: request.toBuyCount,
+            AnalyticsProperties.pickedCount: request.pickedCount,
             AnalyticsProperties.weekStart: request.weekStartDate,
         ])
         if connected {

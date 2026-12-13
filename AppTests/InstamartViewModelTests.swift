@@ -538,6 +538,17 @@ final class InstamartViewModelTests: XCTestCase {
         XCTAssertTrue(fired(AnalyticsEvents.Shopping.swiggyButtonShown).isEmpty)
     }
 
+    func testTheTapRecordsHowManyItemsArePicked() async {
+        gateway.statusResult = .success(.disconnected)
+        let model = subject()
+        await model.refresh(user: F.flaggedUser)
+        var request = F.request
+        request.pickedCount = 2
+        await model.order(request)
+
+        XCTAssertEqual(fired(AnalyticsEvents.Shopping.swiggyButtonTap).first?["picked_count"] as? Int, 2)
+    }
+
     func testTheTapTheExplainerAndPuttingItOffAreRecorded() async {
         gateway.statusResult = .success(.disconnected)
         let model = subject()
@@ -549,6 +560,7 @@ final class InstamartViewModelTests: XCTestCase {
         XCTAssertEqual(tap.count, 1)
         XCTAssertEqual(tap.first?["connected"] as? Bool, false)
         XCTAssertEqual(tap.first?["to_buy_count"] as? Int, 3)
+        XCTAssertEqual(tap.first?["picked_count"] as? Int, 0)
         let shown = fired(AnalyticsEvents.Shopping.swiggyExplainerShown)
         XCTAssertEqual(shown.first?["variant"] as? String, "first")
         XCTAssertEqual(shown.first?["trigger"] as? String, "tap")

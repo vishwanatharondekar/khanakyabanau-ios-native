@@ -87,6 +87,7 @@ enum AnalyticsEvents {
         // The rest of the Instamart funnel, one event per step, named as on
         // the web and Android. Table: the webapp's feature-readmes/SWIGGY_INSTAMART.md.
         static let swiggyButtonShown = "swiggy_button_shown"
+        static let swiggyItemPick = "swiggy_item_pick"
         static let swiggyButtonTap = "swiggy_button_tap"
         static let swiggyExplainerShown = "swiggy_explainer_shown"
         static let swiggyExplainerDismiss = "swiggy_explainer_dismiss"
@@ -164,6 +165,7 @@ enum AnalyticsProperties {
     static let connected = "connected"
     static let hadSession = "had_session"
     static let toBuyCount = "to_buy_count"
+    static let pickedCount = "picked_count"
     static let variant = "variant"
     static let outcome = "outcome"
     static let reason = "reason"

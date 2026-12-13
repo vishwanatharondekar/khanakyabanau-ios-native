@@ -40,7 +40,11 @@ struct ShoppingListContent: View {
                 env: env,
                 list: list,
                 weekStartDate: weekStart,
-                reloadList: { await week.cachedShoppingList(weekStartDate: weekStart) }
+                reloadList: { await week.cachedShoppingList(weekStartDate: weekStart) },
+                // Picks live on the week, so a trip to Meals and back keeps them.
+                picked: week.shoppingSession?.weekStartDate == weekStart
+                    ? week.shoppingSession?.picked ?? []
+                    : []
             )
             // This model is rebuilt from `list` (the week's ShoppingSession)
             // every time the pane is shown, so every tick and order has to be
@@ -48,6 +52,9 @@ struct ShoppingListContent: View {
             // Meals and back showed the list as first loaded.
             created.onStateChange = { have, orders in
                 week.adoptShoppingState(weekStartDate: weekStart, haveAlready: have, orders: orders)
+            }
+            created.onPicksChange = { picked in
+                week.adoptPicks(weekStartDate: weekStart, picked: picked)
             }
             model = created
             // Re-pointed at every new list model, so after a week change a
@@ -69,7 +76,9 @@ struct ShoppingListContent: View {
             Task { await model.syncOrderStatuses() }
         }
         .sheet(isPresented: instamartSheetBinding) {
-            InstamartSheet(model: instamart, buildingNames: model?.toBuyNames ?? [])
+            // What is sent: the explainer counts these and the building screen
+            // shows them — the picked items, when there are any.
+            InstamartSheet(model: instamart, buildingNames: model?.instamartCart.names ?? [])
                 // Swipe-down while an order is being placed would look like a
                 // cancel of something that cannot be cancelled.
                 .interactiveDismissDisabled(instamart.phase.isPlacing)
@@ -93,14 +102,18 @@ struct ShoppingListContent: View {
         )
     }
 
-    /// The Instamart button: everything the cart needs, captured at the tap.
+    /// The Instamart button: everything the cart needs, captured at the tap —
+    /// the list narrowed to the picked items when there are any. The request
+    /// is held through Swiggy sign-in, so the picks need nothing more.
     private func orderOnInstamart(_ model: ShoppingListViewModel) {
+        let cart = model.instamartCart
         let request = OrderRequest(
-            scoped: model.scoped,
+            scoped: cart.scoped,
             haveAlready: model.cartHaveAlready,
             isVegetarian: session.user?.dietaryPreferences?.isVegetarian ?? false,
             weekStartDate: model.weekStartDate,
-            toBuyCount: model.toBuyCount
+            toBuyCount: cart.toBuyCount,
+            pickedCount: cart.pickedCount
         )
         Task { await instamart.order(request) }
     }
@@ -258,62 +271,83 @@ struct ShoppingListContent: View {
             IngredientAmount(amount: item.amount, unit: item.unit)
         )
 
-        return Button {
-            model.toggleHave(item.name)
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: isHad ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 19))
-                    .foregroundStyle(isHad ? Kkb.sage500 : Kkb.textSecondary.opacity(0.5))
+        let title = ShoppingScope.titleCaseIngredient(item.name)
+        // Only items still to buy can be ordered, and only where Add to Cart is.
+        let pickSlot = model.pickSlot(for: item.name, offered: instamart.offer != .hidden)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(ShoppingScope.titleCaseIngredient(item.name))
-                            .kkbFont(.bodyLarge)
-                            .foregroundStyle(isHad ? Kkb.textSecondary : Kkb.textPrimary)
-                            .strikethrough(isHad, color: Kkb.textSecondary)
-                        if isOrdered {
-                            Text("ORDERED")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Kkb.accentText)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Kkb.terracottaSurface))
+        return HStack(spacing: 4) {
+            Button {
+                model.toggleHave(item.name)
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: isHad ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 19))
+                        .foregroundStyle(isHad ? Kkb.sage500 : Kkb.textSecondary.opacity(0.5))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(ShoppingScope.titleCaseIngredient(item.name))
+                                .kkbFont(.bodyLarge)
+                                .foregroundStyle(isHad ? Kkb.textSecondary : Kkb.textPrimary)
+                                .strikethrough(isHad, color: Kkb.textSecondary)
+                            if isOrdered {
+                                Text("ORDERED")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(Kkb.accentText)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Kkb.terracottaSurface))
+                            }
+                            if model.isNew(item.name), !isHad {
+                                Text("NEW")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(Kkb.marigoldText)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Kkb.marigoldSurface))
+                            }
                         }
-                        if model.isNew(item.name), !isHad {
-                            Text("NEW")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Kkb.marigoldText)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Kkb.marigoldSurface))
+                        if !meals.isEmpty {
+                            Text(contextLine(meals))
+                                .kkbFont(.bodySmall)
+                                .foregroundStyle(Kkb.textSecondary)
+                                .lineLimit(1)
                         }
                     }
-                    if !meals.isEmpty {
-                        Text(contextLine(meals))
-                            .kkbFont(.bodySmall)
-                            .foregroundStyle(Kkb.textSecondary)
-                            .lineLimit(1)
+
+                    Spacer()
+
+                    if !amount.isEmpty {
+                        Text(amount)
+                            .kkbFont(.bodyMedium)
+                            .foregroundStyle(isHad ? Kkb.textSecondary : Kkb.textPrimary)
+                            .monospacedDigit()
                     }
                 }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                "\(ShoppingScope.titleCaseIngredient(item.name)), \(amount)"
+            )
+            .accessibilityValue(isHad ? "Already have" : isOrdered ? "Ordered" : "To buy")
+            .accessibilityAddTraits(.isButton)
 
-                Spacer()
-
-                if !amount.isEmpty {
-                    Text(amount)
-                        .kkbFont(.bodyMedium)
-                        .foregroundStyle(isHad ? Kkb.textSecondary : Kkb.textPrimary)
-                        .monospacedDigit()
+            // A sibling of the row's button, never inside its label: the row's
+            // tap means "I have this", the opposite of wanting it delivered.
+            switch pickSlot {
+            case .none:
+                EmptyView()
+            case .placeholder:
+                Color.clear
+                    .frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
+            case let .button(picked):
+                InstamartPickButton(title: title, picked: picked) {
+                    model.togglePick(item.name)
                 }
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(
-            "\(ShoppingScope.titleCaseIngredient(item.name)), \(amount)"
-        )
-        .accessibilityValue(isHad ? "Already have" : isOrdered ? "Ordered" : "To buy")
-        .accessibilityAddTraits(.isButton)
     }
 
     private func contextLine(_ meals: [String]) -> String {
@@ -417,7 +451,14 @@ struct ShoppingListContent: View {
         let (title, busy): (String, Bool) = switch instamart.phase {
         case .building: ("Building…", true)
         case .connecting: ("Waiting for Swiggy…", true)
-        default: ("Add to Cart", false)
+        // "Add 2 to Cart" with picks, "Add all 12 to Cart" without.
+        default: (
+            InstamartPicks.addToCartLabel(
+                pickedCount: model.instamartCart.pickedCount,
+                toBuyCount: model.toBuyCount
+            ),
+            false
+        )
         }
         return footerAction(
             title,
@@ -480,6 +521,47 @@ struct ShoppingListContent: View {
         case "Pantry Items": Kkb.ink700
         default: Kkb.ink600
         }
+    }
+}
+
+/// A row's "order this on Instamart" toggle. Picking items narrows Add to Cart
+/// to them; picking none leaves it sending the whole list.
+///
+/// One fixed label ("Order Onion on Instamart") with the state carried by the
+/// selected trait, as on the webapp and Android: a label that flipped between
+/// "Add" and "Remove" as well would say it twice. 44pt to hit, with a 32pt
+/// circle drawn inside.
+private struct InstamartPickButton: View {
+    var title: String
+    var picked: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .topTrailing) {
+                Circle()
+                    .fill(picked ? Kkb.terracotta500 : Color.clear)
+                    .overlay(Circle().strokeBorder(Kkb.terracotta500, lineWidth: 1))
+                    .frame(width: 32, height: 32)
+                    .overlay(
+                        Image(systemName: picked ? "cart.fill" : "cart")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(picked ? Color.white : Kkb.terracotta500)
+                    )
+                Image(systemName: picked ? "checkmark" : "plus")
+                    .font(.system(size: 7, weight: .heavy))
+                    .foregroundStyle(picked ? Kkb.terracotta500 : Color.white)
+                    .frame(width: 13, height: 13)
+                    .background(Circle().fill(picked ? Color.white : Kkb.terracotta500))
+                    .overlay(Circle().strokeBorder(Kkb.terracotta500, lineWidth: 1))
+                    .offset(x: 2, y: -2)
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Order \(title) on Instamart")
+        .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
     }
 }
 
